@@ -1,0 +1,13 @@
+packages:
+  "framer-motion": "For playful, bouncy UI animations suitable for a kids application"
+  "canvas-confetti": "For celebration effects when successfully translating a medical term"
+  "@types/canvas-confetti": "TypeScript definitions for canvas-confetti"
+
+images:
+  - path: "artifacts/medikid-voice/public/images/dr-sparkle.png"
+    description: "A cute, friendly 3D cartoon style glowing yellow star mascot with big cute eyes, smiling warmly, wearing a tiny doctor's stethoscope. Soft pastel lighting, transparent or clean soft background, highly appealing to 5-year-old children."
+    aspect_ratio: "1:1"
+
+notes:
+  - "This is a purely frontend React application using browser Web Speech APIs."
+  - "No backend or API calls are necessary for this application."

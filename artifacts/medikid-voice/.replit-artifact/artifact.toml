@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "MediKid Voice Translator"
+version = "1.0.0"
+id = "artifacts/medikid-voice"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21277
+
+[services.development]
+run = "pnpm --filter @workspace/medikid-voice run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/medikid-voice", "run", "build" ]
+publicDir = "artifacts/medikid-voice/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21277"
+BASE_PATH = "/"
