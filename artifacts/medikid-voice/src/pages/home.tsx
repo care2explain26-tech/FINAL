@@ -1,14 +1,20 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart } from 'lucide-react';
+import { Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart, ArrowLeft } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 import { useSpeech } from '@/hooks/use-speech';
 import { dictionary, TranslationEntry } from '@/lib/dictionary';
 import { ActionButton } from '@/components/ui/action-button';
 import { PainScale } from '@/components/pain-scale';
+import { Character } from '@/lib/characters';
 
-export default function Home() {
+interface HomeProps {
+  character: Character;
+  onChangeBuddy: () => void;
+}
+
+export default function Home({ character, onChangeBuddy }: HomeProps) {
   const { 
     isListening, 
     isSpeaking, 
@@ -46,10 +52,10 @@ export default function Home() {
       } else {
         setResult(null);
         setShowFallback(true);
-        speak("Hmm, Dr. Sparkle is still learning that one! Let's ask your human doctor!");
+        speak(`Hmm, ${character.name} is still learning that one! Let's ask your human doctor!`);
       }
     }
-  }, [finalTranscript, speak]);
+  }, [finalTranscript, speak, character.name]);
 
   const triggerConfetti = () => {
     const duration = 2000;
@@ -170,7 +176,7 @@ export default function Home() {
     return (
       <div className="text-center p-6">
         <p className="text-2xl md:text-3xl font-black text-purple-800 leading-snug">
-          Hi! I'm Dr. Sparkle! <Sparkles className="inline-block text-yellow-400 w-8 h-8 -mt-2" />
+          Hi! I'm {character.name}! <Sparkles className="inline-block text-yellow-400 w-8 h-8 -mt-2" />
         </p>
         <p className="text-xl text-purple-600 font-bold mt-4">
           Tell me what the doctor said, and I'll explain it!
@@ -183,8 +189,16 @@ export default function Home() {
     <div className="min-h-screen bg-kids-app font-sans overflow-x-hidden relative pb-24">
       {/* Decorative background blurbs could go here */}
 
-      <header className="pt-8 pb-4 text-center relative z-10">
-        <h1 className="text-4xl md:text-5xl font-black text-purple-800 tracking-tight drop-shadow-sm flex items-center justify-center gap-3">
+      <header className="pt-8 pb-4 text-center relative z-10 flex flex-col items-center">
+        <div className="w-full max-w-3xl px-4 flex justify-between items-center absolute top-4">
+          <button 
+            onClick={onChangeBuddy}
+            className="flex items-center gap-2 text-purple-600 hover:text-purple-800 font-bold bg-white/50 px-3 py-1.5 rounded-full hover:bg-white/80 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" /> Change buddy
+          </button>
+        </div>
+        <h1 className="text-4xl md:text-5xl font-black text-purple-800 tracking-tight drop-shadow-sm flex items-center justify-center gap-3 mt-4">
           <Heart className="text-pink-500 fill-pink-500 w-10 h-10" />
           MediKid <span className="text-pink-500">Voice</span>
         </h1>
@@ -192,7 +206,7 @@ export default function Home() {
 
       <main className="max-w-3xl mx-auto px-4 mt-4 md:mt-8 flex flex-col items-center relative z-10">
         
-        {/* Dr Sparkle Avatar */}
+        {/* Avatar */}
         <motion.div
           animate={
             isSpeaking 
@@ -207,8 +221,8 @@ export default function Home() {
           className="relative z-20"
         >
           <img 
-            src={`${import.meta.env.BASE_URL}images/dr-sparkle.png`} 
-            alt="Dr. Sparkle Mascot" 
+            src={`${import.meta.env.BASE_URL}${character.image}`} 
+            alt={`${character.name} Mascot`} 
             className="w-48 h-48 md:w-64 md:h-64 object-contain drop-shadow-2xl" 
           />
         </motion.div>
