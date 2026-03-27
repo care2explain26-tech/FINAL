@@ -6,4 +6,12 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./generateOpenaiImageBody";
+export * from "./generateOpenaiImageBodySize";
+export * from "./generateOpenaiImageResponse";
 export * from "./healthStatus";
+export * from "./medikidSpeakBody";
+export * from "./medikidSpeakResponse";
+export * from "./medikidTranslateBody";
+export * from "./medikidTranslateResponse";
+export * from "./openaiError";

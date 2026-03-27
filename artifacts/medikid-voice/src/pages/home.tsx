@@ -1,13 +1,20 @@
-import { useState, useEffect } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart, ArrowLeft } from 'lucide-react';
+import { Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart, ChevronLeft, AlertTriangle, Info } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 import { useSpeech } from '@/hooks/use-speech';
-import { dictionary, TranslationEntry } from '@/lib/dictionary';
 import { ActionButton } from '@/components/ui/action-button';
 import { PainScale } from '@/components/pain-scale';
-import { Character } from '@/lib/characters';
+import type { Character } from '@/lib/characters';
+
+interface AIResponse {
+  short_answer: string;
+  extra_help: string;
+  keywords: string[];
+  image_prompt: string;
+  is_emergency: boolean;
+}
 
 interface HomeProps {
   character: Character;
@@ -15,98 +22,180 @@ interface HomeProps {
 }
 
 export default function Home({ character, onChangeBuddy }: HomeProps) {
-  const { 
-    isListening, 
-    isSpeaking, 
-    interimTranscript, 
-    finalTranscript, 
-    setFinalTranscript, 
-    error, 
-    startListening, 
-    stopListening, 
-    speak 
+  const {
+    isListening,
+    interimTranscript,
+    finalTranscript,
+    setFinalTranscript,
+    error: speechError,
+    startListening,
+    stopListening,
   } = useSpeech();
 
-  const [result, setResult] = useState<TranslationEntry | null>(null);
+  const [aiResult, setAiResult] = useState<AIResponse | null>(null);
   const [showFallback, setShowFallback] = useState(false);
+  const [isThinking, setIsThinking] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const [painLevelSelected, setPainLevelSelected] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [generatedImage, setGeneratedImage] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  // Process speech results when we get a final transcript
-  useEffect(() => {
-    if (finalTranscript) {
-      const lowerText = finalTranscript.toLowerCase();
-      const match = dictionary.find(entry => 
-        entry.keywords.some(kw => lowerText.includes(kw))
-      );
+  const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 
-      setPainLevelSelected(null); // reset any previous pain selection
-
-      if (match) {
-        setResult(match);
-        setShowFallback(false);
-        speak(match.text);
-        
-        if (!match.isPainScale) {
-          triggerConfetti();
-        }
-      } else {
-        setResult(null);
-        setShowFallback(true);
-        speak(`Hmm, ${character.name} is still learning that one! Let's ask your human doctor!`);
-      }
+  const speakText = useCallback(async (text: string) => {
+    try {
+      setIsSpeaking(true);
+      const res = await fetch(`${BASE}/api/medikid/speak`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      if (!res.ok) throw new Error('TTS failed');
+      const { audio_b64 } = await res.json();
+      const audio = new Audio(`data:audio/mp3;base64,${audio_b64}`);
+      audioRef.current = audio;
+      audio.onended = () => setIsSpeaking(false);
+      audio.onerror = () => setIsSpeaking(false);
+      await audio.play();
+    } catch {
+      setIsSpeaking(false);
     }
-  }, [finalTranscript, speak, character.name]);
+  }, [BASE]);
+
+  const generateImage = useCallback(async (prompt: string) => {
+    if (!prompt) return;
+    try {
+      const res = await fetch(`${BASE}/api/openai/generate-image`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, size: '512x512' }),
+      });
+      if (!res.ok) return;
+      const { b64_json } = await res.json();
+      setGeneratedImage(`data:image/png;base64,${b64_json}`);
+    } catch {
+      // silently fail — image is optional
+    }
+  }, [BASE]);
 
   const triggerConfetti = () => {
     const duration = 2000;
     const animationEnd = Date.now() + duration;
     const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 50 };
-
     const randomInRange = (min: number, max: number) => Math.random() * (max - min) + min;
-
-    const interval: any = setInterval(function() {
+    const interval: ReturnType<typeof setInterval> = setInterval(() => {
       const timeLeft = animationEnd - Date.now();
-
-      if (timeLeft <= 0) {
-        return clearInterval(interval);
-      }
-
+      if (timeLeft <= 0) return clearInterval(interval);
       const particleCount = 50 * (timeLeft / duration);
-      confetti({
-        ...defaults, particleCount,
-        origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 },
-        colors: ['#FF6B6B', '#4ADE80', '#FFD93D', '#60A5FA', '#A78BFA']
-      });
-      confetti({
-        ...defaults, particleCount,
-        origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 },
-        colors: ['#FF6B6B', '#4ADE80', '#FFD93D', '#60A5FA', '#A78BFA']
-      });
+      confetti({ ...defaults, particleCount, origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 }, colors: ['#FF6B6B', '#4ADE80', '#FFD93D', '#60A5FA', '#A78BFA'] });
+      confetti({ ...defaults, particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 }, colors: ['#FF6B6B', '#4ADE80', '#FFD93D', '#60A5FA', '#A78BFA'] });
     }, 250);
   };
+
+  const handleTranscript = useCallback(async (transcript: string) => {
+    if (!transcript.trim()) return;
+    setIsThinking(true);
+    setAiResult(null);
+    setShowFallback(false);
+    setPainLevelSelected(null);
+    setGeneratedImage(null);
+    setError(null);
+
+    try {
+      const res = await fetch(`${BASE}/api/medikid/translate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript, characterName: character.name }),
+      });
+
+      if (!res.ok) throw new Error('Translation failed');
+
+      const data: AIResponse = await res.json();
+      setAiResult(data);
+      setIsThinking(false);
+
+      if (data.is_emergency) {
+        setError(data.short_answer);
+        return;
+      }
+
+      // Speak the response
+      await speakText(data.short_answer);
+
+      // Trigger confetti for successful (non-pain) translations
+      const isPainRelated = data.keywords.some(k => ['pain', 'ouch', 'hurt', 'ache'].includes(k.toLowerCase()));
+      if (!isPainRelated) triggerConfetti();
+
+      // Generate contextual image in the background
+      if (data.image_prompt) generateImage(data.image_prompt);
+    } catch {
+      setIsThinking(false);
+      setShowFallback(true);
+    }
+  }, [BASE, character.name, speakText, generateImage]);
+
+  // Wire speech recognition to AI translate
+  useSpeechEffect(finalTranscript, handleTranscript, setFinalTranscript);
 
   const handleListenClick = () => {
     if (isListening) {
       stopListening();
     } else {
-      setResult(null);
+      setAiResult(null);
       setShowFallback(false);
       setPainLevelSelected(null);
+      setGeneratedImage(null);
+      setError(null);
       startListening();
     }
   };
 
   const handlePainSelect = (level: number) => {
     setPainLevelSelected(level);
-    speak(`You selected level ${level}. You are super brave! We will let the doctor know right away.`);
+    speakText(`You selected level ${level}. You are so brave! We will let the doctor know right away.`);
   };
 
-  const renderSpeechBubbleContent = () => {
-    if (error) {
+  const handleReset = () => {
+    setAiResult(null);
+    setShowFallback(false);
+    setFinalTranscript('');
+    setPainLevelSelected(null);
+    setGeneratedImage(null);
+    setError(null);
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    setIsSpeaking(false);
+  };
+
+  const renderSpeechBubble = () => {
+    const displayError = error || speechError;
+    if (displayError) {
       return (
-        <div className="text-red-500 font-bold text-center p-4">
-          <p className="text-xl mb-2">Uh oh!</p>
-          <p>{error}</p>
+        <div className="text-center p-4 flex flex-col items-center gap-3">
+          <AlertTriangle className="w-12 h-12 text-red-500" />
+          <p className="text-xl font-black text-red-700">Important!</p>
+          <p className="text-lg font-bold text-red-600">{displayError}</p>
+        </div>
+      );
+    }
+
+    if (isThinking) {
+      return (
+        <div className="text-center p-6 flex flex-col items-center gap-4">
+          <motion.div
+            animate={{ rotate: 360 }}
+            transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
+            className="w-14 h-14 rounded-full border-4 border-purple-200 border-t-purple-600"
+          />
+          <p className="text-2xl font-black text-purple-700">
+            {character.name} is thinking...
+          </p>
+          {finalTranscript && (
+            <p className="text-base text-purple-400 italic">"{finalTranscript}"</p>
+          )}
         </div>
       );
     }
@@ -114,14 +203,14 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
     if (isListening) {
       return (
         <div className="text-center p-6 flex flex-col items-center">
-          <motion.div 
-            animate={{ scale: [1, 1.2, 1] }} 
+          <motion.div
+            animate={{ scale: [1, 1.2, 1] }}
             transition={{ repeat: Infinity, duration: 1.5 }}
             className="w-16 h-16 bg-pink-100 text-pink-500 rounded-full flex items-center justify-center mb-4"
           >
             <Mic className="w-8 h-8" />
           </motion.div>
-          <p className="text-2xl font-bold text-purple-700 animate-pulse">I'm listening...</p>
+          <p className="text-2xl font-black text-purple-700 animate-pulse">I'm listening...</p>
           {interimTranscript && (
             <p className="text-lg text-purple-400 mt-4 italic font-medium">"{interimTranscript}"</p>
           )}
@@ -129,32 +218,59 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
       );
     }
 
-    if (result) {
-      return (
-        <div className="flex flex-col items-center p-2">
-          <div className="text-6xl md:text-7xl mb-4 drop-shadow-md">{result.icon}</div>
-          <p className="text-2xl md:text-3xl font-black text-purple-800 text-center leading-tight mb-4">
-            {result.text}
-          </p>
-          <button 
-            onClick={() => speak(result.text)}
-            className="flex items-center gap-2 text-pink-500 font-bold hover:text-pink-600 bg-pink-50 px-4 py-2 rounded-full transition-colors"
-          >
-            <Volume2 className="w-5 h-5" /> Hear it again
-          </button>
+    if (aiResult) {
+      const isPainRelated = aiResult.keywords.some(k =>
+        ['pain', 'ouch', 'hurt', 'ache', 'sore'].includes(k.toLowerCase())
+      );
 
-          {result.isPainScale && !painLevelSelected && (
-            <PainScale onSelect={handlePainSelect} />
+      return (
+        <div className="flex flex-col items-center p-2 w-full gap-4">
+          {/* Generated image */}
+          {generatedImage && (
+            <motion.img
+              src={generatedImage}
+              alt="Illustration"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="w-48 h-48 object-cover rounded-2xl shadow-md"
+            />
           )}
 
+          {/* Main answer */}
+          <p className="text-xl md:text-2xl font-black text-purple-800 text-center leading-snug">
+            {aiResult.short_answer}
+          </p>
+
+          {/* Hear again button */}
+          <button
+            onClick={() => speakText(aiResult.short_answer)}
+            disabled={isSpeaking}
+            className="flex items-center gap-2 text-pink-500 font-bold hover:text-pink-600 bg-pink-50 px-4 py-2 rounded-full transition-colors disabled:opacity-50"
+          >
+            <Volume2 className="w-5 h-5" />
+            {isSpeaking ? 'Speaking...' : 'Hear it again'}
+          </button>
+
+          {/* Extra help for parents */}
+          {aiResult.extra_help && (
+            <div className="w-full bg-blue-50 border-2 border-blue-200 rounded-2xl p-3 flex gap-2">
+              <Info className="w-5 h-5 text-blue-500 flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-blue-700 font-semibold">{aiResult.extra_help}</p>
+            </div>
+          )}
+
+          {/* Pain scale */}
+          {isPainRelated && !painLevelSelected && (
+            <PainScale onSelect={handlePainSelect} />
+          )}
           {painLevelSelected !== null && (
-            <motion.div 
+            <motion.div
               initial={{ scale: 0.8, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              className="mt-6 p-4 bg-green-100 border-4 border-green-300 rounded-3xl text-center w-full"
+              className="mt-2 p-4 bg-green-100 border-4 border-green-300 rounded-3xl text-center w-full"
             >
-              <p className="text-xl font-bold text-green-800">
-                You selected level {painLevelSelected}. You are super brave! 🌟
+              <p className="text-xl font-black text-green-800">
+                Pain level {painLevelSelected}. You are so brave! 🌟
               </p>
             </motion.div>
           )}
@@ -166,13 +282,12 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
       return (
         <div className="text-center p-4">
           <div className="text-6xl mb-4">🤔</div>
-          <p className="text-2xl font-black text-purple-800 mb-2">I'm still learning that one!</p>
-          <p className="text-lg text-purple-600 font-semibold italic">"{finalTranscript}"</p>
+          <p className="text-2xl font-black text-purple-800 mb-2">Hmm, I need a moment!</p>
+          <p className="text-lg text-purple-600 font-semibold">Try asking again or use different words.</p>
         </div>
       );
     }
 
-    // Default Idle State
     return (
       <div className="text-center p-6">
         <p className="text-2xl md:text-3xl font-black text-purple-800 leading-snug">
@@ -187,116 +302,112 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
 
   return (
     <div className="min-h-screen bg-kids-app font-sans overflow-x-hidden relative pb-24">
-      {/* Decorative background blurbs could go here */}
-
-      <header className="pt-8 pb-4 text-center relative z-10 flex flex-col items-center">
-        <div className="w-full max-w-3xl px-4 flex justify-between items-center absolute top-4">
-          <button 
-            onClick={onChangeBuddy}
-            className="flex items-center gap-2 text-purple-600 hover:text-purple-800 font-bold bg-white/50 px-3 py-1.5 rounded-full hover:bg-white/80 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" /> Change buddy
-          </button>
-        </div>
-        <h1 className="text-4xl md:text-5xl font-black text-purple-800 tracking-tight drop-shadow-sm flex items-center justify-center gap-3 mt-4">
-          <Heart className="text-pink-500 fill-pink-500 w-10 h-10" />
-          MediKid <span className="text-pink-500">Voice</span>
+      <header className="pt-6 pb-4 px-4 text-center relative z-10 flex items-center justify-between max-w-3xl mx-auto">
+        <button
+          onClick={onChangeBuddy}
+          className="flex items-center gap-1 text-purple-600 font-bold hover:text-purple-800 bg-white/60 hover:bg-white/80 px-3 py-2 rounded-full transition-colors text-sm"
+        >
+          <ChevronLeft className="w-4 h-4" />
+          Change buddy
+        </button>
+        <h1 className="text-2xl md:text-3xl font-black text-purple-800 tracking-tight flex items-center gap-2">
+          <Heart className="text-pink-500 fill-pink-500 w-7 h-7" />
+          MediKid
         </h1>
+        <div className="w-24" />
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 mt-4 md:mt-8 flex flex-col items-center relative z-10">
-        
-        {/* Avatar */}
+      <main className="max-w-3xl mx-auto px-4 mt-2 md:mt-4 flex flex-col items-center relative z-10">
+
+        {/* Character Avatar */}
         <motion.div
           animate={
-            isSpeaking 
-              ? { scale: [1, 1.05, 1], rotate: [0, 3, -3, 0] } 
-              : { y: [0, -12, 0] }
+            isSpeaking
+              ? { scale: [1, 1.05, 1], rotate: [0, 3, -3, 0] }
+              : { y: [0, -10, 0] }
           }
           transition={
-            isSpeaking 
+            isSpeaking
               ? { repeat: Infinity, duration: 0.6 }
-              : { repeat: Infinity, duration: 3, ease: "easeInOut" }
+              : { repeat: Infinity, duration: 3, ease: 'easeInOut' }
           }
           className="relative z-20"
         >
-          <img 
-            src={`${import.meta.env.BASE_URL}${character.image}`} 
-            alt={`${character.name} Mascot`} 
-            className="w-48 h-48 md:w-64 md:h-64 object-contain drop-shadow-2xl" 
+          <img
+            src={`${import.meta.env.BASE_URL}${character.image}`}
+            alt={character.name}
+            className="w-44 h-44 md:w-56 md:h-56 object-contain drop-shadow-2xl"
           />
         </motion.div>
 
-        {/* Speech Bubble Box */}
+        {/* Speech Bubble */}
         <div className="relative mt-2 w-full max-w-2xl mx-auto z-10">
-          {/* Arrow pointing to character */}
           <div className="absolute -top-4 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[16px] border-l-transparent border-r-[16px] border-r-transparent border-b-[20px] border-b-white z-20" />
           <div className="absolute -top-6 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[22px] border-l-transparent border-r-[22px] border-r-transparent border-b-[26px] border-b-purple-200 z-10" />
-          
-          <motion.div 
+
+          <motion.div
             layout
             className="relative bg-white rounded-[2rem] p-6 md:p-8 shadow-xl border-[6px] border-purple-200 z-20"
           >
             <AnimatePresence mode="wait">
               <motion.div
-                key={isListening ? 'listening' : result ? 'result' : showFallback ? 'fallback' : 'idle'}
+                key={isThinking ? 'thinking' : isListening ? 'listening' : aiResult ? 'result' : showFallback ? 'fallback' : 'idle'}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.2 }}
               >
-                {renderSpeechBubbleContent()}
+                {renderSpeechBubble()}
               </motion.div>
             </AnimatePresence>
           </motion.div>
         </div>
 
-        {/* Main Action Area */}
-        <div className="mt-12 flex flex-col items-center gap-6">
-          <ActionButton 
-            variant={isListening ? 'danger' : 'primary'} 
+        {/* Buttons */}
+        <div className="mt-10 flex flex-col items-center gap-6">
+          <ActionButton
+            variant={isListening ? 'danger' : 'primary'}
             size="xl"
             onClick={handleListenClick}
             className="w-full sm:w-auto px-12"
+            disabled={isThinking}
           >
             {isListening ? (
-              <>
-                <MicOff className="w-8 h-8" />
-                Stop Listening
-              </>
+              <><MicOff className="w-8 h-8" /> Stop Listening</>
             ) : (
-              <>
-                <Mic className="w-8 h-8" />
-                Listen to Kid
-              </>
+              <><Mic className="w-8 h-8" /> Listen to Kid</>
             )}
           </ActionButton>
 
-          {/* Reset button only visible when a result is shown and we aren't listening */}
           <AnimatePresence>
-            {(result || showFallback) && !isListening && (
+            {(aiResult || showFallback) && !isListening && !isThinking && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.8 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.8 }}
               >
-                <ActionButton 
-                  variant="secondary" 
-                  size="md"
-                  onClick={() => {
-                    setResult(null);
-                    setShowFallback(false);
-                    setFinalTranscript('');
-                  }}
-                >
-                  <RefreshCw className="w-5 h-5" /> Start Over
+                <ActionButton variant="secondary" size="md" onClick={handleReset}>
+                  <RefreshCw className="w-5 h-5" /> Ask something else
                 </ActionButton>
               </motion.div>
             )}
           </AnimatePresence>
-
         </div>
       </main>
     </div>
   );
+}
+
+// Helper hook to fire translate when a new final transcript arrives
+function useSpeechEffect(
+  finalTranscript: string,
+  onTranscript: (t: string) => Promise<void>,
+  setFinalTranscript: (t: string) => void
+) {
+  const prevRef = useRef('');
+  if (finalTranscript && finalTranscript !== prevRef.current) {
+    prevRef.current = finalTranscript;
+    onTranscript(finalTranscript);
+    setFinalTranscript('');
+  }
 }

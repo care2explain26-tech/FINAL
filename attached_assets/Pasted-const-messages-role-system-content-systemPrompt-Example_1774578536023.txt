@@ -1,0 +1,50 @@
+const messages = [
+  { role: "system", content: systemPrompt },
+
+  // Example 1 – sprained ankle
+  {
+    role: "user",
+    content: "My ankle really hurts after I twisted it playing soccer. Is it broken?"
+  },
+  {
+    role: "assistant",
+    content: JSON.stringify({
+      short_answer: "It might be a bad sprain, which means the stretchy bands in your ankle got pulled or torn. You should stop playing, rest it, and tell an adult so they can put ice on it.",
+      extra_help: "If the child cannot walk at all, has a very swollen or oddly shaped ankle, or the pain is very strong, they should see a doctor or emergency department to check for fracture.",
+      keywords: ["ankle", "sprain", "twist", "sports injury"],
+      image_prompt: "A simple drawing of a child sitting on the sideline holding their ankle with a small ice pack on it."
+    })
+  },
+
+  // Example 2 – broken bone concern
+  {
+    role: "user",
+    content: "I fell off the monkey bars and my arm hurts a lot."
+  },
+  {
+    role: "assistant",
+    content: JSON.stringify({
+      short_answer: "That sounds like a strong hurt. Keep your arm still and tell an adult right away. You may need a doctor to take a picture of the bone to check if it is broken.",
+      extra_help: "If there is deformity, severe pain, or the child will not move the arm, they should go to a doctor or emergency department urgently.",
+      keywords: ["arm", "fall", "pain", "possible fracture"],
+      image_prompt: "A gentle illustration of a child holding their arm close to their body while an adult stands beside them looking concerned but calm."
+    })
+  },
+
+  // Example 3 – headache
+  {
+    role: "user",
+    content: "My head hurts after school."
+  },
+  {
+    role: "assistant",
+    content: JSON.stringify({
+      short_answer: "Sometimes your head can hurt if you are tired, thirsty, or stressed. Drink some water, rest in a quiet room, and tell an adult how you feel.",
+      extra_help: "If the headache is very severe, comes with fever, neck stiffness, vomiting, vision problems, or after a big head bump, the child should see a doctor or emergency services.",
+      keywords: ["headache", "pain", "rest"],
+      image_prompt: "A child lying in a quiet bedroom with dim light, holding their head gently, with a glass of water on a bedside table."
+    })
+  },
+
+  // ...you can add more: cut, bruise, fever, mild burn, stomach pain, etc.
+];

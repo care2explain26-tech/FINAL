@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef } from 'react';
 
 declare global {
   interface Window {
@@ -9,19 +9,18 @@ declare global {
 
 export function useSpeech() {
   const [isListening, setIsListening] = useState(false);
-  const [isSpeaking, setIsSpeaking] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
   const [finalTranscript, setFinalTranscript] = useState('');
   const [error, setError] = useState<string | null>(null);
-  
+
   const recognitionRef = useRef<any>(null);
 
   const initRecognition = useCallback(() => {
     if (typeof window === 'undefined') return false;
-    
+
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      setError("Oops! Dr. Sparkle's ears aren't working in this browser. Try Chrome or Safari!");
+      setError("Oops! My ears aren't working in this browser. Try Chrome or Safari!");
       return false;
     }
 
@@ -69,15 +68,15 @@ export function useSpeech() {
     setFinalTranscript('');
     setInterimTranscript('');
     setError(null);
-    
+
     if (!recognitionRef.current) {
       if (!initRecognition()) return;
     }
-    
+
     try {
       recognitionRef.current.start();
     } catch (err) {
-      console.error("Speech recognition error:", err);
+      console.error('Speech recognition start error:', err);
     }
   }, [initRecognition]);
 
@@ -87,45 +86,13 @@ export function useSpeech() {
     }
   }, []);
 
-  const speak = useCallback((text: string) => {
-    if (!('speechSynthesis' in window)) return;
-    
-    window.speechSynthesis.cancel();
-    
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = 0.85; // Slower, friendlier rate for kids
-    utterance.pitch = 1.1; // Slightly higher pitch
-    
-    utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-    
-    // Try to pick a friendly female voice if available
-    const voices = window.speechSynthesis.getVoices();
-    const friendlyVoice = voices.find(v => v.name.includes('Samantha') || v.name.includes('Victoria') || v.name.includes('Google US English'));
-    if (friendlyVoice) {
-      utterance.voice = friendlyVoice;
-    }
-
-    window.speechSynthesis.speak(utterance);
-  }, []);
-
-  // Ensure voices are loaded
-  useEffect(() => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.getVoices();
-    }
-  }, []);
-
   return {
     isListening,
-    isSpeaking,
     interimTranscript,
     finalTranscript,
     setFinalTranscript,
     error,
     startListening,
     stopListening,
-    speak
   };
 }

@@ -5,18 +5,29 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  MutationFunction,
   QueryFunction,
   QueryKey,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import type { HealthStatus } from "./api.schemas";
+import type {
+  GenerateOpenaiImageBody,
+  GenerateOpenaiImageResponse,
+  HealthStatus,
+  MedikidSpeakBody,
+  MedikidSpeakResponse,
+  MedikidTranslateBody,
+  MedikidTranslateResponse,
+} from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
-import type { ErrorType } from "../custom-fetch";
+import type { ErrorType, BodyType } from "../custom-fetch";
 
 type AwaitedInput<T> = PromiseLike<T> | T;
 
@@ -99,3 +110,261 @@ export function useHealthCheck<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Translate a kid's spoken phrase into a friendly medical explanation
+ */
+export const getTranslateMedikidUrl = () => {
+  return `/api/medikid/translate`;
+};
+
+export const translateMedikid = async (
+  medikidTranslateBody: MedikidTranslateBody,
+  options?: RequestInit,
+): Promise<MedikidTranslateResponse> => {
+  return customFetch<MedikidTranslateResponse>(getTranslateMedikidUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(medikidTranslateBody),
+  });
+};
+
+export const getTranslateMedikidMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof translateMedikid>>,
+    TError,
+    { data: BodyType<MedikidTranslateBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof translateMedikid>>,
+  TError,
+  { data: BodyType<MedikidTranslateBody> },
+  TContext
+> => {
+  const mutationKey = ["translateMedikid"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof translateMedikid>>,
+    { data: BodyType<MedikidTranslateBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return translateMedikid(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TranslateMedikidMutationResult = NonNullable<
+  Awaited<ReturnType<typeof translateMedikid>>
+>;
+export type TranslateMedikidMutationBody = BodyType<MedikidTranslateBody>;
+export type TranslateMedikidMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Translate a kid's spoken phrase into a friendly medical explanation
+ */
+export const useTranslateMedikid = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof translateMedikid>>,
+    TError,
+    { data: BodyType<MedikidTranslateBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof translateMedikid>>,
+  TError,
+  { data: BodyType<MedikidTranslateBody> },
+  TContext
+> => {
+  return useMutation(getTranslateMedikidMutationOptions(options));
+};
+
+/**
+ * @summary Convert text to kid-friendly speech audio (base64)
+ */
+export const getSpeakMedikidUrl = () => {
+  return `/api/medikid/speak`;
+};
+
+export const speakMedikid = async (
+  medikidSpeakBody: MedikidSpeakBody,
+  options?: RequestInit,
+): Promise<MedikidSpeakResponse> => {
+  return customFetch<MedikidSpeakResponse>(getSpeakMedikidUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(medikidSpeakBody),
+  });
+};
+
+export const getSpeakMedikidMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof speakMedikid>>,
+    TError,
+    { data: BodyType<MedikidSpeakBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof speakMedikid>>,
+  TError,
+  { data: BodyType<MedikidSpeakBody> },
+  TContext
+> => {
+  const mutationKey = ["speakMedikid"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof speakMedikid>>,
+    { data: BodyType<MedikidSpeakBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return speakMedikid(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SpeakMedikidMutationResult = NonNullable<
+  Awaited<ReturnType<typeof speakMedikid>>
+>;
+export type SpeakMedikidMutationBody = BodyType<MedikidSpeakBody>;
+export type SpeakMedikidMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Convert text to kid-friendly speech audio (base64)
+ */
+export const useSpeakMedikid = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof speakMedikid>>,
+    TError,
+    { data: BodyType<MedikidSpeakBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof speakMedikid>>,
+  TError,
+  { data: BodyType<MedikidSpeakBody> },
+  TContext
+> => {
+  return useMutation(getSpeakMedikidMutationOptions(options));
+};
+
+/**
+ * @summary Generate an image from a text prompt
+ */
+export const getGenerateOpenaiImageUrl = () => {
+  return `/api/openai/generate-image`;
+};
+
+export const generateOpenaiImage = async (
+  generateOpenaiImageBody: GenerateOpenaiImageBody,
+  options?: RequestInit,
+): Promise<GenerateOpenaiImageResponse> => {
+  return customFetch<GenerateOpenaiImageResponse>(getGenerateOpenaiImageUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(generateOpenaiImageBody),
+  });
+};
+
+export const getGenerateOpenaiImageMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof generateOpenaiImage>>,
+    TError,
+    { data: BodyType<GenerateOpenaiImageBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof generateOpenaiImage>>,
+  TError,
+  { data: BodyType<GenerateOpenaiImageBody> },
+  TContext
+> => {
+  const mutationKey = ["generateOpenaiImage"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof generateOpenaiImage>>,
+    { data: BodyType<GenerateOpenaiImageBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return generateOpenaiImage(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GenerateOpenaiImageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof generateOpenaiImage>>
+>;
+export type GenerateOpenaiImageMutationBody = BodyType<GenerateOpenaiImageBody>;
+export type GenerateOpenaiImageMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Generate an image from a text prompt
+ */
+export const useGenerateOpenaiImage = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof generateOpenaiImage>>,
+    TError,
+    { data: BodyType<GenerateOpenaiImageBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof generateOpenaiImage>>,
+  TError,
+  { data: BodyType<GenerateOpenaiImageBody> },
+  TContext
+> => {
+  return useMutation(getGenerateOpenaiImageMutationOptions(options));
+};

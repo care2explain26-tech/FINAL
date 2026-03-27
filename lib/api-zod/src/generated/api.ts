@@ -14,3 +14,44 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * @summary Translate a kid's spoken phrase into a friendly medical explanation
+ */
+export const TranslateMedikidBody = zod.object({
+  transcript: zod.string().describe("The child's spoken text"),
+  characterName: zod
+    .string()
+    .describe('The chosen companion name (e.g. \"Simba\")'),
+});
+
+export const TranslateMedikidResponse = zod.object({
+  short_answer: zod.string(),
+  extra_help: zod.string(),
+  keywords: zod.array(zod.string()),
+  image_prompt: zod.string(),
+  is_emergency: zod.boolean(),
+});
+
+/**
+ * @summary Convert text to kid-friendly speech audio (base64)
+ */
+export const SpeakMedikidBody = zod.object({
+  text: zod.string(),
+});
+
+export const SpeakMedikidResponse = zod.object({
+  audio_b64: zod.string(),
+});
+
+/**
+ * @summary Generate an image from a text prompt
+ */
+export const GenerateOpenaiImageBody = zod.object({
+  prompt: zod.string(),
+  size: zod.enum(["1024x1024", "512x512", "256x256"]).optional(),
+});
+
+export const GenerateOpenaiImageResponse = zod.object({
+  b64_json: zod.string(),
+});

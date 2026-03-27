@@ -10,6 +10,10 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: medikid
+    description: MediKid AI medical translation operations
+  - name: openai
+    description: OpenAI AI chat, image, and audio operations
 paths:
   /healthz:
     get:
@@ -24,6 +28,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /medikid/translate:
+    post:
+      operationId: translateMedikid
+      tags: [medikid]
+      summary: Translate a kid's spoken phrase into a friendly medical explanation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MedikidTranslateBody"
+      responses:
+        "200":
+          description: AI-generated medical explanation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MedikidTranslateResponse"
+  /medikid/speak:
+    post:
+      operationId: speakMedikid
+      tags: [medikid]
+      summary: Convert text to kid-friendly speech audio (base64)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MedikidSpeakBody"
+      responses:
+        "200":
+          description: Base64 audio
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MedikidSpeakResponse"
+  /openai/generate-image:
+    post:
+      operationId: generateOpenaiImage
+      tags: [openai]
+      summary: Generate an image from a text prompt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateOpenaiImageBody"
+      responses:
+        "200":
+          description: Generated image data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerateOpenaiImageResponse"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +91,74 @@ components:
           type: string
       required:
         - status
-
+    MedikidTranslateBody:
+      type: object
+      properties:
+        transcript:
+          type: string
+          description: The child's spoken text
+        characterName:
+          type: string
+          description: The chosen companion name (e.g. "Simba")
+      required:
+        - transcript
+        - characterName
+    MedikidTranslateResponse:
+      type: object
+      properties:
+        short_answer:
+          type: string
+        extra_help:
+          type: string
+        keywords:
+          type: array
+          items:
+            type: string
+        image_prompt:
+          type: string
+        is_emergency:
+          type: boolean
+      required:
+        - short_answer
+        - extra_help
+        - keywords
+        - image_prompt
+        - is_emergency
+    MedikidSpeakBody:
+      type: object
+      properties:
+        text:
+          type: string
+      required:
+        - text
+    MedikidSpeakResponse:
+      type: object
+      properties:
+        audio_b64:
+          type: string
+      required:
+        - audio_b64
+    GenerateOpenaiImageBody:
+      type: object
+      properties:
+        prompt:
+          type: string
+        size:
+          type: string
+          enum: ["1024x1024", "512x512", "256x256"]
+      required:
+        - prompt
+    GenerateOpenaiImageResponse:
+      type: object
+      properties:
+        b64_json:
+          type: string
+      required:
+        - b64_json
+    OpenaiError:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error

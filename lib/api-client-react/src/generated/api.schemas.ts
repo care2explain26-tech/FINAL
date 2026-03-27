@@ -8,3 +8,48 @@
 export interface HealthStatus {
   status: string;
 }
+
+export interface MedikidTranslateBody {
+  /** The child's spoken text */
+  transcript: string;
+  /** The chosen companion name (e.g. "Simba") */
+  characterName: string;
+}
+
+export interface MedikidTranslateResponse {
+  short_answer: string;
+  extra_help: string;
+  keywords: string[];
+  image_prompt: string;
+  is_emergency: boolean;
+}
+
+export interface MedikidSpeakBody {
+  text: string;
+}
+
+export interface MedikidSpeakResponse {
+  audio_b64: string;
+}
+
+export type GenerateOpenaiImageBodySize =
+  (typeof GenerateOpenaiImageBodySize)[keyof typeof GenerateOpenaiImageBodySize];
+
+export const GenerateOpenaiImageBodySize = {
+  "1024x1024": "1024x1024",
+  "512x512": "512x512",
+  "256x256": "256x256",
+} as const;
+
+export interface GenerateOpenaiImageBody {
+  prompt: string;
+  size?: GenerateOpenaiImageBodySize;
+}
+
+export interface GenerateOpenaiImageResponse {
+  b64_json: string;
+}
+
+export interface OpenaiError {
+  error: string;
+}
