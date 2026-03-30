@@ -16,10 +16,16 @@ interface AIResponse {
   is_emergency: boolean;
 }
 
+interface ConversationMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 interface HomeProps {
   character: Character;
   onChangeBuddy: () => void;
 }
+
 
 export default function Home({ character, onChangeBuddy }: HomeProps) {
   const {
@@ -40,6 +46,8 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
   const [error, setError] = useState<string | null>(null);
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [conversationHistory, setConversationHistory] = useState<ConversationMessage[]>([]);
+  const [isSummary, setIsSummary] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -47,10 +55,12 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
   const speakText = useCallback(async (text: string) => {
     try {
       setIsSpeaking(true);
+      // Remove emoji before TTS — they don't read naturally aloud
+      const cleanText = text.replace(/\p{Emoji}/gu, '').replace(/\s{2,}/g, ' ').trim();
       const res = await fetch(`${BASE}/api/medikid/speak`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text: cleanText }),
       });
       if (!res.ok) throw new Error('TTS failed');
       const { audio_b64 } = await res.json();
@@ -94,7 +104,7 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
     }, 250);
   };
 
-  const handleTranscript = useCallback(async (transcript: string) => {
+  const handleTranscript = useCallback(async (transcript: string, historySnapshot?: ConversationMessage[]) => {
     if (!transcript.trim()) return;
     setIsThinking(true);
     setAiResult(null);
@@ -102,12 +112,20 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
     setPainLevelSelected(null);
     setGeneratedImage(null);
     setError(null);
+    setIsSummary(false);
+
+    // Use provided snapshot or current history
+    const currentHistory = historySnapshot ?? conversationHistory;
 
     try {
       const res = await fetch(`${BASE}/api/medikid/translate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript, characterName: character.name }),
+        body: JSON.stringify({
+          transcript,
+          characterName: character.name,
+          history: currentHistory,
+        }),
       });
 
       if (!res.ok) throw new Error('Translation failed');
@@ -120,6 +138,11 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
         setError(data.short_answer);
         return;
       }
+
+      // Append this exchange to conversation history
+      const userMsg: ConversationMessage = { role: 'user', content: `${transcript} [Character: ${character.name}]` };
+      const assistantMsg: ConversationMessage = { role: 'assistant', content: JSON.stringify(data) };
+      setConversationHistory(prev => [...prev, userMsg, assistantMsg]);
 
       // Speak the response
       await speakText(data.short_answer);
@@ -134,7 +157,41 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
       setIsThinking(false);
       setShowFallback(true);
     }
-  }, [BASE, character.name, speakText, generateImage]);
+  }, [BASE, character.name, speakText, generateImage, conversationHistory]);
+
+  const handleEndSession = useCallback(async () => {
+    if (conversationHistory.length === 0) return;
+    setIsThinking(true);
+    setAiResult(null);
+    setShowFallback(false);
+    setPainLevelSelected(null);
+    setGeneratedImage(null);
+    setError(null);
+
+    try {
+      const res = await fetch(`${BASE}/api/medikid/translate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          transcript: 'Summarise the session.',
+          characterName: character.name,
+          history: conversationHistory,
+          summarize: true,
+        }),
+      });
+
+      if (!res.ok) throw new Error('Summary failed');
+
+      const data: AIResponse = await res.json();
+      setAiResult(data);
+      setIsSummary(true);
+      setIsThinking(false);
+      await speakText(data.short_answer);
+    } catch {
+      setIsThinking(false);
+      setShowFallback(true);
+    }
+  }, [BASE, character.name, conversationHistory, speakText]);
 
   // Wire speech recognition to AI translate
   useSpeechEffect(finalTranscript, handleTranscript, setFinalTranscript);
@@ -165,11 +222,17 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
     setGeneratedImage(null);
     setError(null);
     setCopied(false);
+    setIsSummary(false);
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
     setIsSpeaking(false);
+  };
+
+  const handleNewSession = () => {
+    handleReset();
+    setConversationHistory([]);
   };
 
   const handleCopyNotes = (notes: string, painLevel: number | null) => {
@@ -269,7 +332,7 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
                 <div className="flex items-center gap-2">
                   <ClipboardList className="w-5 h-5 text-blue-600 flex-shrink-0" />
                   <span className="text-sm font-black text-blue-800 uppercase tracking-wide">
-                    Notes for doctor / caregiver
+                    {isSummary ? 'Session summary — for doctor / caregiver' : 'Notes for doctor / caregiver'}
                   </span>
                 </div>
                 <button
@@ -304,7 +367,7 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
           )}
 
           {/* Pain scale */}
-          {isPainRelated && !painLevelSelected && (
+          {isPainRelated && !painLevelSelected && !isSummary && (
             <PainScale onSelect={handlePainSelect} />
           )}
           {painLevelSelected !== null && (
@@ -407,31 +470,82 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
           </motion.div>
         </div>
 
+        {/* Session turn counter */}
+        <AnimatePresence>
+          {conversationHistory.length > 0 && !isSummary && (
+            <motion.p
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="mt-4 text-sm font-bold text-purple-400"
+            >
+              {conversationHistory.length / 2} {conversationHistory.length / 2 === 1 ? 'question' : 'questions'} this session
+            </motion.p>
+          )}
+        </AnimatePresence>
+
         {/* Buttons */}
-        <div className="mt-10 flex flex-col items-center gap-6">
-          <ActionButton
-            variant={isListening ? 'danger' : 'primary'}
-            size="xl"
-            onClick={handleListenClick}
-            className="w-full sm:w-auto px-12"
-            disabled={isThinking}
-          >
-            {isListening ? (
-              <><MicOff className="w-8 h-8" /> Stop Listening</>
-            ) : (
-              <><Mic className="w-8 h-8" /> Listen to Kid</>
-            )}
-          </ActionButton>
+        <div className="mt-6 flex flex-col items-center gap-4">
+          {/* Main listen button — hidden during summary */}
+          {!isSummary && (
+            <ActionButton
+              variant={isListening ? 'danger' : 'primary'}
+              size="xl"
+              onClick={handleListenClick}
+              className="w-full sm:w-auto px-12"
+              disabled={isThinking}
+              data-testid="button-listen"
+            >
+              {isListening ? (
+                <><MicOff className="w-8 h-8" /> Stop Listening</>
+              ) : (
+                <><Mic className="w-8 h-8" /> Listen to Kid</>
+              )}
+            </ActionButton>
+          )}
 
           <AnimatePresence>
-            {(aiResult || showFallback) && !isListening && !isThinking && (
+            {/* Ask something else — shown after a result (but not in summary) */}
+            {(aiResult || showFallback) && !isListening && !isThinking && !isSummary && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.8 }}
+                className="flex flex-col items-center gap-3"
+              >
+                <ActionButton variant="secondary" size="md" onClick={handleReset} data-testid="button-ask-again">
+                  <RefreshCw className="w-5 h-5" /> Ask something else
+                </ActionButton>
+              </motion.div>
+            )}
+
+            {/* End session — shown when history exists and not already summarising */}
+            {conversationHistory.length > 0 && !isThinking && !isSummary && !isListening && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.8 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.8 }}
               >
-                <ActionButton variant="secondary" size="md" onClick={handleReset}>
-                  <RefreshCw className="w-5 h-5" /> Ask something else
+                <ActionButton
+                  variant="danger"
+                  size="md"
+                  onClick={handleEndSession}
+                  data-testid="button-end-session"
+                >
+                  <ClipboardList className="w-5 h-5" /> End session and get notes
+                </ActionButton>
+              </motion.div>
+            )}
+
+            {/* New session — shown after summary is displayed */}
+            {isSummary && !isThinking && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.8 }}
+              >
+                <ActionButton variant="primary" size="xl" onClick={handleNewSession} data-testid="button-new-session">
+                  <RefreshCw className="w-6 h-6" /> Start new session
                 </ActionButton>
               </motion.div>
             )}

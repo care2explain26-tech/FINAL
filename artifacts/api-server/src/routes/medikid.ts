@@ -26,7 +26,7 @@ PART 1 — SHORT_ANSWER (for the child)
 ============================
 - Write 1 to 3 lines only. Picture-caption style.
 - Each line must be under 8 words.
-- ALWAYS start with the character's name (e.g. "Simba here!").
+- ALWAYS start with the character's name (e.g. "Simba here! 🦁").
 - ALWAYS reassure. Use: "You are safe." "You are brave." "You are okay."
 - For PROCEDURES (X-ray, blood test, MRI, injection, cast, drip, etc.): compare it to something familiar.
   Say what it IS in one line. Say it will help or not hurt much in one line.
@@ -44,6 +44,14 @@ Simple word swaps:
 - ultrasound → "jelly camera on your tummy"
 - blood pressure cuff → "arm hug machine"
 - fracture → "hurt bone"
+
+EMOJIS — add exactly ONE emoji at the END of each sentence:
+Character greetings: 🦁 Simba, 🐶 Bluey, 🐰 Penny, 🦓 Zara, 🐵 Coco
+Reassurance: 😊   Sore/hurts: 😟   Stop: 🛑   Ice: 🧊   Water: 💧
+Doctor/grown-up: 🩺   Photo/X-ray: 📸   Hospital: 🏥   Needle/poke: 💉
+Bandage done: 🩹   Sleep medicine: 😴   Bone: 🦴   Hug/cast: 🤗
+Loud noise: 🔊   Lie still: 🛏️   All done: ✅   Brave: 💪   Well done: 🌟
+Use only these emojis. One emoji per sentence. Never start a sentence with an emoji.
 
 ============================
 PART 2 — EXTRA_HELP (for caregivers and clinicians — NOT read to the child)
@@ -90,7 +98,7 @@ const FEW_SHOT_EXAMPLES = [
   {
     role: "assistant" as const,
     content: JSON.stringify({
-      short_answer: "Simba here! You are okay. Your ankle is sore. Tell a grown-up now.",
+      short_answer: "Simba here! 🦁 You are okay. 😊 Your ankle is sore. 😟 Tell a grown-up now. 🩺",
       extra_help: "• Child reports pain in the ankle after twisting it during soccer.\n• Onset: during sport activity today.\n• Child is distressed and may be reluctant to put weight on the foot.\n• Child has been told to stop, sit down, and get adult help.",
       keywords: ["ankle", "sore"],
       image_prompt: "A friendly cartoon lion cub sitting on a bench with their foot gently raised, a kind adult kneeling beside them, soft pastel colours, warm and calm.",
@@ -105,7 +113,7 @@ const FEW_SHOT_EXAMPLES = [
   {
     role: "assistant" as const,
     content: JSON.stringify({
-      short_answer: "Bluey here! You are safe. It is a tiny poke on your arm. It is over very quickly.",
+      short_answer: "Bluey here! 🐶 You are safe. 😊 It is a tiny poke on your arm. 💉 It is over very quickly. ✅",
       extra_help: "• Child is about to have a blood test and is being prepared.\n• Onset: scheduled today at the clinic or hospital.\n• Child has been told it will feel like a tiny poke and will be quick.\n• No pain or symptoms currently reported.",
       keywords: ["blood test", "arm"],
       image_prompt: "A calm blue cartoon dog sitting in a comfy clinic chair, a tiny round bandage sticker on their arm, giving a cheerful thumbs up, bright pastel background.",
@@ -120,7 +128,7 @@ const FEW_SHOT_EXAMPLES = [
   {
     role: "assistant" as const,
     content: JSON.stringify({
-      short_answer: "Zara here! You are brave. It is a big camera in a tunnel. It does not hurt. It just makes noise.",
+      short_answer: "Zara here! 🦓 You are brave. 💪 It is a big camera in a tunnel. 📸 It just makes noise. 🔊 It does not hurt. 😊",
       extra_help: "• Child is about to have an MRI scan and is feeling scared.\n• Onset: scheduled today.\n• Child is anxious about the machine; may need reassurance about the noise and enclosed space.\n• Child has been told the scan will not hurt and that they just need to lie still.",
       keywords: ["MRI", "scan", "scared"],
       image_prompt: "A cheerful cartoon zebra lying still on a white padded bed sliding into a large round friendly-looking machine, a smiling nurse waving nearby, soft pastel colours.",
@@ -135,7 +143,7 @@ const FEW_SHOT_EXAMPLES = [
   {
     role: "assistant" as const,
     content: JSON.stringify({
-      short_answer: "Penny here! You are so brave. It is a tiny pinch. Then it is all done.",
+      short_answer: "Penny here! 🐰 You are so brave. 💪 It is a tiny pinch. 💉 Then it is all done. ✅",
       extra_help: "• Child is about to receive an injection and is expressing distress or refusal.\n• Onset: scheduled now at the clinic.\n• Child is upset or reluctant; may need comfort and calm reassurance.\n• Child has been told it will feel like a tiny pinch and will finish quickly.",
       keywords: ["needle", "injection", "scared"],
       image_prompt: "A sweet pink bunny sitting in a colourful chair, eyes gently closed, a kind smiling nurse beside them, a little star sticker on the bunny's arm, warm pastel colours.",
@@ -153,13 +161,37 @@ router.post("/medikid/translate", async (req, res) => {
 
   const { transcript, characterName } = parsed.data;
 
-  const userMessage = `${transcript} [Character: ${characterName}]`;
+  // Optional fields not in schema — passed freely from frontend
+  const history: Array<{ role: "user" | "assistant"; content: string }> =
+    Array.isArray(req.body.history) ? req.body.history : [];
+  const summarize: boolean = req.body.summarize === true;
 
-  const messages = [
-    { role: "system" as const, content: SYSTEM_PROMPT },
-    ...FEW_SHOT_EXAMPLES,
-    { role: "user" as const, content: userMessage },
-  ];
+  let messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+
+  if (summarize) {
+    // Summary mode: send full history and ask for a clinician summary
+    const summaryInstruction =
+      "The conversation has ended. Please write a final summary of the clinical notes from this whole session. " +
+      "Do NOT include the child-facing lines. Write 5 to 7 bullet points (each starting with '• ') covering: " +
+      "what the child reported, when each thing happened, how the child seemed, and what was explained or done. " +
+      "No diagnosis. No treatment advice. Plain factual notes for the clinician. " +
+      "Return ONLY valid JSON: { \"short_answer\": \"Session complete. Here are your notes. 🌟\", " +
+      "\"extra_help\": \"• bullet\\n• bullet\\n...\", \"keywords\": [], \"image_prompt\": \"\", \"is_emergency\": false }";
+
+    messages = [
+      { role: "system" as const, content: SYSTEM_PROMPT },
+      ...history,
+      { role: "user" as const, content: summaryInstruction },
+    ];
+  } else {
+    const userMessage = `${transcript} [Character: ${characterName}]`;
+    messages = [
+      { role: "system" as const, content: SYSTEM_PROMPT },
+      ...FEW_SHOT_EXAMPLES,
+      ...history,
+      { role: "user" as const, content: userMessage },
+    ];
+  }
 
   const completion = await openai.chat.completions.create({
     model: "gpt-5-mini",
