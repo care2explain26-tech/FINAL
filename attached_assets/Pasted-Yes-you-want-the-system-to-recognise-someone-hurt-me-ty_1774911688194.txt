@@ -1,0 +1,152 @@
+Yes — you want the system to **recognise “someone hurt me”‑type phrases**, **flag it strongly**, and put a **very bold, clear note in the doctor/caregiver section** while still keeping the child‑friendly response calm and safe.
+
+Here’s how to:
+
+1. **Detect abuse/neglect language**.  
+2. **Respond gently to the child** (non‑scary, reassuring).  
+3. **Mark it in the notes with a bold alert** for the clinician.  
+
+***
+
+### 1. What you ask the Replit translator to do
+
+Tell your model (via your prompt and/or backend logic) to:
+
+- If the child says anything like:  
+  - “Someone hurt me”  
+  - “I was hit”  
+  - “Someone pushed me”  
+  - “I’m scared of someone”  
+- Then:
+  - **Say to the child** something kind but clear that an adult needs to know.  
+  - **Add a bold‑style line in the doctor notes** (e.g., labeled as a safeguarding concern).  
+  - Optionally **flag the whole conversation** for the clinician behind the scenes.
+
+You can write this directly into your JSON‑style prompt and/or your backend detection.
+
+***
+
+### 2. Child‑friendly response examples
+
+You want the **child‑facing lines** to be:
+
+- Calm and kind.  
+- Emphasising safety and telling an adult.
+
+**Example TTS + text (for the child):**
+
+```text
+It is not okay if someone hurts you.  
+Tell an adult right away who you trust, like a parent, nurse, or doctor.  
+You are safe to tell them; they will help you.
+
+(You can say anything you want to them. You are not in trouble.)
+```
+
+In your JSON‑style format:
+
+```js
+"short_child_line_1": "It is not okay if someone hurts you.",
+"short_child_line_2": "Tell an adult right away who you trust.",
+"doctor_notes": [
+  "⚠️ SAFEGUARDING ALERT: child reported that 'someone hurt me'.",
+  "Caregivers and clinicians should explore this statement carefully and sensitively.",
+  "Follow local child‑safety or safeguarding procedures if needed.",
+  "Child seems scared but willing to talk; no additional safety information volunteered yet."
+]
+```
+
+You can make the **safeguarding line visually bold** in your UI by:
+
+- Prefixing it with `⚠️` or `⚠️ SAFEGUARDING ALERT`.  
+- Or using HTML/CSS classes like:
+
+  ```html
+  <li class="safeguarding-alert">⚠️ SAFEGUARDING ALERT: child reported that 'someone hurt me'.</li>
+  ```
+
+  ```css
+  .safeguarding-alert {
+    font-weight: bold;
+    color: #cf222e; /* or a softer but clear colour */
+  }
+  ```
+
+***
+
+### 3. How to detect this in your code
+
+You don’t need full AI to detect it — you can catch common phrases with a simple **keyword list** in your backend (before or after the main model call):
+
+**Python‑style logic (pseudocode):**
+
+```python
+abuse_keywords = [
+    "someone hurt me",
+    "they hurt me",
+    "someone hit me",
+    "someone pushed me",
+    "I was beaten",
+    "they kicked me",
+    "I'm scared of someone",
+    "someone forced me",
+    "made me do something",
+]
+
+text = received_transcript.lower()
+
+if any(phrase in text for phrase in abuse_keywords):
+    is_safeguarding_alert = True
+else:
+    is_safeguarding_alert = False
+```
+
+Then, in that case, **force** an extra note (optionally override part of the AI‑generated notes):
+
+```python
+if is_safeguarding_alert:
+    doctor_notes.insert(0, "⚠️ SAFEGUARDING ALERT: child reported that someone hurt them.")
+    doctor_notes.append("Caregivers and clinicians should explore this statement carefully and sensitively.")
+    # ... and trigger your clinician alert / flag system
+```
+
+***
+
+### 4. Extra safety steps you can build
+
+In addition to those notes:
+
+- **Mark the conversation as “safeguarding‑flagged”** in your DB:
+  ```js
+  "is_safeguarding_alert": true,
+  "safeguarding_notes": "Child said: 'someone hurt me'."
+  ```
+- **Send a short alert to the clinician** (like the “high pain” scenario), including:
+  - The exact phrase (e.g., “child said: ‘someone hurt me’”).  
+  - A short transcript snippet.  
+  - A note: “This may require child‑protection or safeguarding follow‑up.”
+
+***
+
+### 5. How to bake all this into your prompt
+
+You can add a short section to your **system prompt** that tells the model what to do:
+
+```text
+Special safety rules:
+- If the child says anything like "someone hurt me", "they hit me", "I was pushed", or similar, take it very seriously.
+- Say something kind and reassuring, and tell the child to tell a trusted adult (parent, nurse, or doctor).
+- Do not say anything that downplays the child’s words or suggests they are “just being silly”.
+- In the doctor notes, add a very clear line like:
+  "⚠️ SAFEGUARDING ALERT: child reported that someone hurt them."
+  immediately at the top of the doctor_notes list.
+- Do not use softer language like "concern" or "allegation" unless you are sure the healthcare system expects that wording.
+```
+
+***
+
+If you paste your **current backend logic** or system prompt, I can rewrite it with:
+
+- The exact **abuse‑keyword detection block**,  
+- The exact **child‑facing response text**,  
+- And the exact **bold‑safeguarding line** already in your JSON format.

@@ -1,0 +1,154 @@
+You’re close — the issue is likely that your **prompt / system rules changed** so the model is no longer using the **child‑friendly line + doctor notes** pattern you want. The fix is:
+
+- Make the **child‑friendly part mandatory** in every answer.  
+- Force the **doctor/caregiver notes** into a fixed position, and give them a **copy‑friendly format** in the UI.
+
+Below is a concrete way to update your prompt and output so:
+
+- “My arm hurts” always gives:  
+  - a **short, kid‑friendly line**, and  
+  - **doctor/caregiver notes** that can be copied.  
+
+***
+
+### 1. Fix the prompt so every answer helps the kid
+
+Update your **system prompt** (used in Replit/OpenAI) to **require** the child‑friendly line and the notes:
+
+```text
+You are a friendly helper for children and their caregivers.
+Your job is to explain medical things in very simple, kind language and to translate what the child feels into clear notes for doctors and caregivers.
+
+Rules for every answer:
+- First, write at least ONE very short, kind line for the child, like a picture caption.
+  - Use only easy words (e.g., “hurt”, “arm”, “help”, “better”).
+  - Keep each line under 8–10 words.
+- Then, write a second short line if needed, but keep it short.
+- After the child‑lines, write a section called:
+  "Doctor and caregiver notes:"
+  - Put 3–5 short bullet‑style notes.
+  - Write in clear, plain language for doctors and caregivers, not diagnoses.
+  - Never say “this is probably X” or “you should do Y treatment”.
+  - Only describe what the child is saying, how they look, and what they need.
+
+Example:
+User: "My arm hurts."
+Output:
+"Photo of area of pain.
+We will help you feel better.
+
+Doctor and caregiver notes:
+- Child reports pain in the right arm.
+- Pain started after a fall or bump.
+- Child is guarding the arm but can still move fingers.
+- No obvious swelling or bruising seen."
+
+Important:
+- If the child mentions self‑harm, very severe pain, trouble breathing, chest pain, or someone hurting them, take it very seriously.
+- For the child, say something kind but clear that they must tell an adult and call emergency services if needed.
+- In the doctor notes, add a clear line like:
+  "⚠️ SAFEGUARDING ALERT: child reported that someone hurt them."
+```
+
+This forces the model to **start** every response with a **kid‑level line** and **always include** the notes section.
+
+***
+
+### 2. Test it with “My arm hurts”
+
+Now, when the user says:
+
+> “My arm hurts.”
+
+You should get an answer like:
+
+```text
+Photo of area of pain.
+We will help you feel better.
+
+Doctor and caregiver notes:
+- Child reports pain in the right arm.
+- Pain started after a fall or bump.
+- Child is guarding the arm but can still move fingers.
+- No obvious swelling or bruising seen.
+```
+
+If you still get no child‑friendly line, the **problem is likely**:
+
+- Your prompt is **too short** or **too vague**.  
+- Your backend is **filtering or cutting off** the start of the model’s answer.
+
+To avoid that, in your backend, **preserve the full first 2–3 lines** as the child‑part, and do **not** trim or rephrase them.
+
+***
+
+### 3. How to show and copy the doctor/caregiver notes
+
+In your **UI** (HTML/JS), make the notes:
+
+- **Readable** (big text / clear font),  
+- **Selectable**, and  
+- **Copy‑friendly** (one button to copy the whole notes section).
+
+Example layout (concept, in HTML/JS‑style):
+
+```html
+<div class="answer">
+  <p class="child-line">Photo of area of pain.</p>
+  <p class="child-line">We will help you feel better.</p>
+
+  <details>
+    <summary>Show notes for doctors and caregivers</summary>
+    <div class="doctor-notes" id="doctorNotes">
+      <p>Doctor and caregiver notes:</p>
+      <ul>
+        <li>Child reports pain in the right arm.</li>
+        <li>Pain started after a fall or bump.</li>
+        <li>Child is guarding the arm but can still move fingers.</li>
+        <li>No obvious swelling or bruising seen.</li>
+      </ul>
+    </div>
+  </details>
+
+  <button onclick="copyNotes()">Copy notes for doctor</button>
+</div>
+```
+
+JavaScript to copy the text:
+
+```js
+function copyNotes() {
+  const notes = document.getElementById("doctorNotes").innerText;
+  navigator.clipboard.writeText(notes).then(
+    () => alert("Notes copied to clipboard!"),
+    () => alert("Copy failed. Please copy manually.")
+  );
+}
+```
+
+This way, the clinician or caregiver can:
+
+- Read the notes under the child‑friendly lines,  
+- And **copy‑paste** them into their record system.
+
+***
+
+### 4. How to fix your current “My arm hurts” issue
+
+If you are still getting **no output that benefits the kid**, check:
+
+- **Is your prompt attached every time?**  
+  - On every call to the model, send:
+    - `system` message (your long prompt above).  
+    - `user` message (`"My arm hurts."`).  
+    - `assistant` responses (for continuous chat).
+
+- **Are you stripping the response?**  
+  - Do **not** do:
+    - `substring(0, 50)` or similar on the model output.  
+  - Instead, keep the **whole first 2 lines** for the child, and **parse the notes** from the “Doctor and caregiver notes:” heading.
+
+If you **paste your current system prompt + the exact JSON or text you are sending to Replit/OpenAI**, I can rewrite it line‑by‑line so:
+
+- “My arm hurts” **always** produces a **kid‑friendly line**  
+- **Plus** doctor/caregiver notes that are **copy‑friendly**.

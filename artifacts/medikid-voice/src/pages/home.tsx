@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart,
-  ChevronLeft, AlertTriangle, ClipboardList, Copy, Check,
+  ChevronLeft, AlertTriangle, ShieldAlert, ClipboardList, Copy, Check,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -18,6 +18,7 @@ interface AIResponse {
   keywords: string[];
   image_prompt: string;
   is_emergency: boolean;
+  is_safeguarding: boolean;
 }
 
 interface ConversationMessage {
@@ -33,6 +34,7 @@ type ChatMessageType =
   | 'body-map'
   | 'doctor-notes'
   | 'urgent-alert'
+  | 'safeguarding-alert'
   | 'thinking';
 
 interface ChatMsg {
@@ -236,6 +238,18 @@ export default function Home({ character, location, onChangeBuddy }: HomeProps) 
         return;
       }
 
+      // Safeguarding alert
+      if (data.is_safeguarding) {
+        addMsg({ type: 'bot', text: data.short_answer });
+        await speakText(data.short_answer);
+        addMsg({ type: 'safeguarding-alert', notes: data.extra_help });
+        setIsThinking(false);
+        const userMsg: ConversationMessage = { role: 'user', content: `${transcript} [Character: ${character.name}]` };
+        const assistantMsg: ConversationMessage = { role: 'assistant', content: JSON.stringify(data) };
+        setConversationHistory(prev => [...prev, userMsg, assistantMsg]);
+        return;
+      }
+
       // Fetch image in background
       const imgPromise = data.image_prompt ? generateImage(data.image_prompt) : Promise.resolve(null);
 
@@ -417,6 +431,40 @@ export default function Home({ character, location, onChangeBuddy }: HomeProps) 
                 Pain level {msg.painLevel}/10 — If very unwell: call 000
               </p>
             )}
+          </motion.div>
+        );
+
+      case 'safeguarding-alert':
+        return (
+          <motion.div
+            key={msg.id}
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="w-full bg-amber-50 border-4 border-amber-400 rounded-3xl p-4 flex flex-col gap-3"
+          >
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="w-8 h-8 text-amber-600 flex-shrink-0" />
+              <p className="text-xl font-black text-amber-800">Important — for caregiver</p>
+            </div>
+            <ul className="flex flex-col gap-1.5">
+              {(msg.notes ?? '')
+                .split('\n')
+                .map(line => line.replace(/^[•\-]\s*/, '').trim())
+                .filter(Boolean)
+                .map((line, i) => {
+                  const isSGAlert = line.includes('SAFEGUARDING ALERT');
+                  return (
+                    <li key={i} className={`flex gap-2 items-start ${isSGAlert ? 'bg-amber-100 rounded-xl px-3 py-2' : ''}`}>
+                      <span className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${isSGAlert ? 'bg-amber-600' : 'bg-amber-400'}`} />
+                      <span className={`text-sm leading-snug ${isSGAlert ? 'font-black text-amber-900 text-base' : 'font-medium text-amber-900'}`}>{line}</span>
+                    </li>
+                  );
+                })}
+            </ul>
+            <div className="flex items-center gap-2 bg-amber-100 rounded-2xl px-3 py-2 mt-1">
+              <ShieldAlert className="w-4 h-4 text-amber-700 flex-shrink-0" />
+              <p className="text-xs font-bold text-amber-800">Follow your local child-safety or safeguarding procedures.</p>
+            </div>
           </motion.div>
         );
 
