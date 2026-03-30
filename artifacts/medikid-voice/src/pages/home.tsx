@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart, ChevronLeft, AlertTriangle, Info } from 'lucide-react';
+import { Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart, ChevronLeft, AlertTriangle, ClipboardList, Copy, Check } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 import { useSpeech } from '@/hooks/use-speech';
@@ -39,6 +39,7 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
   const [painLevelSelected, setPainLevelSelected] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -163,11 +164,21 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
     setPainLevelSelected(null);
     setGeneratedImage(null);
     setError(null);
+    setCopied(false);
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
     setIsSpeaking(false);
+  };
+
+  const handleCopyNotes = (notes: string, painLevel: number | null) => {
+    const painLine = painLevel !== null ? `\n• Pain level selected by child: ${painLevel} out of 10.` : '';
+    const text = notes + painLine;
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    });
   };
 
   const renderSpeechBubble = () => {
@@ -251,11 +262,44 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
             {isSpeaking ? 'Speaking...' : 'Hear it again'}
           </button>
 
-          {/* Extra help for parents */}
+          {/* Caregiver / clinician notes */}
           {aiResult.extra_help && (
-            <div className="w-full bg-blue-50 border-2 border-blue-200 rounded-2xl p-3 flex gap-2">
-              <Info className="w-5 h-5 text-blue-500 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-blue-700 font-semibold">{aiResult.extra_help}</p>
+            <div className="w-full bg-blue-50 border-2 border-blue-200 rounded-2xl p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <ClipboardList className="w-5 h-5 text-blue-600 flex-shrink-0" />
+                  <span className="text-sm font-black text-blue-800 uppercase tracking-wide">
+                    Notes for doctor / caregiver
+                  </span>
+                </div>
+                <button
+                  onClick={() => handleCopyNotes(aiResult.extra_help, painLevelSelected)}
+                  className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 bg-white border border-blue-200 px-3 py-1.5 rounded-full transition-colors"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? 'Copied!' : 'Copy notes'}
+                </button>
+              </div>
+              <ul className="flex flex-col gap-1.5">
+                {aiResult.extra_help
+                  .split('\n')
+                  .map(line => line.replace(/^[•\-]\s*/, '').trim())
+                  .filter(Boolean)
+                  .map((line, i) => (
+                    <li key={i} className="flex gap-2 items-start">
+                      <span className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0 mt-1.5" />
+                      <span className="text-sm text-blue-900 font-medium leading-snug">{line}</span>
+                    </li>
+                  ))}
+                {painLevelSelected !== null && (
+                  <li className="flex gap-2 items-start">
+                    <span className="w-2 h-2 rounded-full bg-orange-400 flex-shrink-0 mt-1.5" />
+                    <span className="text-sm text-blue-900 font-medium leading-snug">
+                      Pain level selected by child: <strong>{painLevelSelected}</strong> out of 10.
+                    </span>
+                  </li>
+                )}
+              </ul>
             </div>
           )}
 
