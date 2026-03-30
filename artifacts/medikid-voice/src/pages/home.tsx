@@ -1,11 +1,15 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart, ChevronLeft, AlertTriangle, ClipboardList, Copy, Check } from 'lucide-react';
+import {
+  Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart,
+  ChevronLeft, AlertTriangle, ClipboardList, Copy, Check,
+} from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 import { useSpeech } from '@/hooks/use-speech';
 import { ActionButton } from '@/components/ui/action-button';
 import { PainScale } from '@/components/pain-scale';
+import { BodyMap } from '@/components/body-map';
 import type { Character } from '@/lib/characters';
 
 interface AIResponse {
@@ -21,13 +25,36 @@ interface ConversationMessage {
   content: string;
 }
 
+// ---- Chat message types ----
+type ChatMessageType =
+  | 'bot'
+  | 'user'
+  | 'pain-scale'
+  | 'body-map'
+  | 'doctor-notes'
+  | 'urgent-alert'
+  | 'thinking';
+
+interface ChatMsg {
+  id: string;
+  type: ChatMessageType;
+  text?: string;
+  notes?: string;
+  painLevel?: number;
+  bodyPart?: string;
+  imageUrl?: string;
+}
+
 interface HomeProps {
   character: Character;
+  location: string;
   onChangeBuddy: () => void;
 }
 
+let msgId = 0;
+const nextId = () => String(++msgId);
 
-export default function Home({ character, onChangeBuddy }: HomeProps) {
+export default function Home({ character, location, onChangeBuddy }: HomeProps) {
   const {
     isListening,
     interimTranscript,
@@ -38,24 +65,40 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
     stopListening,
   } = useSpeech();
 
-  const [aiResult, setAiResult] = useState<AIResponse | null>(null);
-  const [showFallback, setShowFallback] = useState(false);
-  const [isThinking, setIsThinking] = useState(false);
+  const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+  // ---- Chat state ----
+  const [chatMessages, setChatMessages] = useState<ChatMsg[]>([
+    {
+      id: nextId(),
+      type: 'bot',
+      text: `Hi! I'm ${character.name}! I'm here to help. You're at ${location} today.\nTell me what's happening and I'll explain it! 🌟`,
+    },
+  ]);
+  const [painFlowStep, setPainFlowStep] = useState<null | 'pain-scale' | 'body-map' | 'done'>(null);
+  const [selectedPainLevel, setSelectedPainLevel] = useState<number | null>(null);
+  const [selectedBodyPart, setSelectedBodyPart] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [painLevelSelected, setPainLevelSelected] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [generatedImage, setGeneratedImage] = useState<string | null>(null);
+  const [isThinking, setIsThinking] = useState(false);
   const [copied, setCopied] = useState(false);
   const [conversationHistory, setConversationHistory] = useState<ConversationMessage[]>([]);
   const [isSummary, setIsSummary] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Auto-scroll to bottom when new messages arrive
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chatMessages, isThinking, painFlowStep]);
+
+  const addMsg = useCallback((msg: Omit<ChatMsg, 'id'>) => {
+    setChatMessages(prev => [...prev, { ...msg, id: nextId() }]);
+  }, []);
 
   const speakText = useCallback(async (text: string) => {
     try {
       setIsSpeaking(true);
-      // Remove emoji before TTS — they don't read naturally aloud
       const cleanText = text.replace(/\p{Emoji}/gu, '').replace(/\s{2,}/g, ' ').trim();
       const res = await fetch(`${BASE}/api/medikid/speak`, {
         method: 'POST',
@@ -74,19 +117,19 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
     }
   }, [BASE]);
 
-  const generateImage = useCallback(async (prompt: string) => {
-    if (!prompt) return;
+  const generateImage = useCallback(async (prompt: string): Promise<string | null> => {
+    if (!prompt) return null;
     try {
       const res = await fetch(`${BASE}/api/openai/generate-image`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, size: '512x512' }),
       });
-      if (!res.ok) return;
+      if (!res.ok) return null;
       const { b64_json } = await res.json();
-      setGeneratedImage(`data:image/png;base64,${b64_json}`);
+      return `data:image/png;base64,${b64_json}`;
     } catch {
-      // silently fail — image is optional
+      return null;
     }
   }, [BASE]);
 
@@ -104,17 +147,73 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
     }, 250);
   };
 
+  // ---- Pain flow handlers ----
+  const handlePainScaleSelect = useCallback(async (level: number) => {
+    setSelectedPainLevel(level);
+    setPainFlowStep('body-map');
+
+    // Record selection as user message
+    addMsg({ type: 'user', text: `I picked: ${painLabels[level] ?? `level ${level}`}` });
+
+    const isUrgent = level >= 7;
+    const isMedium = level >= 5 && level < 7;
+
+    if (isUrgent) {
+      const alertText = "That sounds like a really big ouchie. Please tell a grown-up right now! If you feel really sick, they should call 000.";
+      addMsg({ type: 'urgent-alert', text: alertText, painLevel: level });
+      await speakText(alertText);
+    } else if (isMedium) {
+      const medText = `That sounds like it hurts a fair bit — level ${level}. A grown-up should know about this.`;
+      addMsg({ type: 'bot', text: medText });
+      await speakText(medText);
+    } else {
+      const okText = `Okay, a little bit of pain — level ${level}. You are so brave!`;
+      addMsg({ type: 'bot', text: okText });
+      await speakText(okText);
+    }
+
+    const whereText = "Now, can you show me WHERE it hurts? Tap the part on the picture!";
+    addMsg({ type: 'bot', text: whereText });
+    await speakText(whereText);
+  }, [addMsg, speakText]);
+
+  const handleBodyPartSelect = useCallback(async (part: string) => {
+    setSelectedBodyPart(part);
+    setPainFlowStep('done');
+
+    addMsg({ type: 'user', text: `It hurts in my: ${part}` });
+
+    const reassurance = `You are SO brave telling me that! Your ${part} hurts. The doctor and grown-ups will know and help you feel better soon. You did an amazing job!`;
+    addMsg({ type: 'bot', text: reassurance });
+    await speakText(reassurance);
+
+    // Build doctor notes
+    const urgency = selectedPainLevel !== null
+      ? selectedPainLevel >= 7 ? '🔴 URGENT' : selectedPainLevel >= 5 ? '🟡 See doctor soon' : '🟢 Monitor'
+      : '';
+
+    const notes = [
+      `Location today: ${location}`,
+      `Body part: ${part}`,
+      selectedPainLevel !== null ? `Pain level (child-reported): ${selectedPainLevel}/10` : '',
+      urgency,
+      selectedPainLevel !== null && selectedPainLevel >= 7
+        ? 'Caregiver advised to call 000 or seek emergency care if child feels very unwell.'
+        : '',
+    ].filter(Boolean).join('\n');
+
+    addMsg({ type: 'doctor-notes', notes });
+    triggerConfetti();
+  }, [addMsg, speakText, selectedPainLevel, location]);
+
+  // ---- Main transcript handler ----
   const handleTranscript = useCallback(async (transcript: string, historySnapshot?: ConversationMessage[]) => {
     if (!transcript.trim()) return;
-    setIsThinking(true);
-    setAiResult(null);
-    setShowFallback(false);
-    setPainLevelSelected(null);
-    setGeneratedImage(null);
-    setError(null);
-    setIsSummary(false);
 
-    // Use provided snapshot or current history
+    // Add user message bubble
+    addMsg({ type: 'user', text: transcript });
+
+    setIsThinking(true);
     const currentHistory = historySnapshot ?? conversationHistory;
 
     try {
@@ -129,44 +228,60 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
       });
 
       if (!res.ok) throw new Error('Translation failed');
-
       const data: AIResponse = await res.json();
-      setAiResult(data);
       setIsThinking(false);
 
       if (data.is_emergency) {
-        setError(data.short_answer);
+        addMsg({ type: 'urgent-alert', text: data.short_answer });
         return;
       }
 
-      // Append this exchange to conversation history
+      // Fetch image in background
+      const imgPromise = data.image_prompt ? generateImage(data.image_prompt) : Promise.resolve(null);
+
+      // Update history
       const userMsg: ConversationMessage = { role: 'user', content: `${transcript} [Character: ${character.name}]` };
       const assistantMsg: ConversationMessage = { role: 'assistant', content: JSON.stringify(data) };
       setConversationHistory(prev => [...prev, userMsg, assistantMsg]);
 
-      // Speak the response
+      // Speak
       await speakText(data.short_answer);
 
-      // Trigger confetti for successful (non-pain) translations
-      const isPainRelated = data.keywords.some(k => ['pain', 'ouch', 'hurt', 'ache'].includes(k.toLowerCase()));
-      if (!isPainRelated) triggerConfetti();
+      const imgUrl = await imgPromise;
 
-      // Generate contextual image in the background
-      if (data.image_prompt) generateImage(data.image_prompt);
+      // Add bot answer bubble
+      addMsg({ type: 'bot', text: data.short_answer, imageUrl: imgUrl ?? undefined });
+
+      const isPainRelated = data.keywords.some(k =>
+        ['pain', 'ouch', 'hurt', 'ache', 'sore'].includes(k.toLowerCase())
+      );
+
+      if (isPainRelated && painFlowStep === null) {
+        // Kick off pain flow
+        setPainFlowStep('pain-scale');
+        const prompt = "Oh no! Does it hurt? Can you show me how much it hurts? Pick the face that matches!";
+        addMsg({ type: 'bot', text: prompt });
+        await speakText(prompt);
+      } else {
+        // Confetti for non-pain answers
+        if (!isPainRelated) triggerConfetti();
+
+        // Show doctor notes if present
+        if (data.extra_help) {
+          addMsg({ type: 'doctor-notes', notes: data.extra_help });
+        }
+      }
     } catch {
       setIsThinking(false);
-      setShowFallback(true);
+      addMsg({ type: 'bot', text: "Hmm, I need a moment! Try asking again." });
     }
-  }, [BASE, character.name, speakText, generateImage, conversationHistory]);
+  }, [BASE, character.name, speakText, generateImage, conversationHistory, addMsg, painFlowStep]);
 
+  // ---- End session / summary ----
   const handleEndSession = useCallback(async () => {
     if (conversationHistory.length === 0) return;
     setIsThinking(true);
-    setAiResult(null);
-    setShowFallback(false);
-    setPainLevelSelected(null);
-    setGeneratedImage(null);
-    setError(null);
+    setIsSummary(true);
 
     try {
       const res = await fetch(`${BASE}/api/medikid/translate`, {
@@ -179,237 +294,191 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
           summarize: true,
         }),
       });
-
       if (!res.ok) throw new Error('Summary failed');
-
       const data: AIResponse = await res.json();
-      setAiResult(data);
-      setIsSummary(true);
       setIsThinking(false);
+      addMsg({ type: 'bot', text: data.short_answer });
+      if (data.extra_help) addMsg({ type: 'doctor-notes', notes: data.extra_help });
       await speakText(data.short_answer);
     } catch {
       setIsThinking(false);
-      setShowFallback(true);
+      addMsg({ type: 'bot', text: "Sorry, I couldn't summarise right now." });
     }
-  }, [BASE, character.name, conversationHistory, speakText]);
+  }, [BASE, character.name, conversationHistory, addMsg, speakText]);
 
-  // Wire speech recognition to AI translate
+  // Wire speech recognition
   useSpeechEffect(finalTranscript, handleTranscript, setFinalTranscript);
 
   const handleListenClick = () => {
     if (isListening) {
       stopListening();
     } else {
-      setAiResult(null);
-      setShowFallback(false);
-      setPainLevelSelected(null);
-      setGeneratedImage(null);
-      setError(null);
       startListening();
     }
   };
 
-  const handlePainSelect = (level: number) => {
-    setPainLevelSelected(level);
-    speakText(`You selected level ${level}. You are so brave! We will let the doctor know right away.`);
-  };
-
-  const handleReset = () => {
-    setAiResult(null);
-    setShowFallback(false);
-    setFinalTranscript('');
-    setPainLevelSelected(null);
-    setGeneratedImage(null);
-    setError(null);
-    setCopied(false);
+  const handleNewSession = () => {
+    setChatMessages([{
+      id: nextId(),
+      type: 'bot',
+      text: `Hi again! I'm ${character.name}! Let's start fresh. Tell me what's happening!`,
+    }]);
+    setPainFlowStep(null);
+    setSelectedPainLevel(null);
+    setSelectedBodyPart(null);
+    setConversationHistory([]);
     setIsSummary(false);
+    setCopied(false);
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
     setIsSpeaking(false);
+    setIsThinking(false);
   };
 
-  const handleNewSession = () => {
-    handleReset();
-    setConversationHistory([]);
-  };
-
-  const handleCopyNotes = (notes: string, painLevel: number | null) => {
-    const painLine = painLevel !== null ? `\n• Pain level selected by child: ${painLevel} out of 10.` : '';
-    const text = notes + painLine;
-    navigator.clipboard.writeText(text).then(() => {
+  const handleCopyNotes = (notes: string) => {
+    const extra = selectedPainLevel !== null
+      ? `\nPain level selected: ${selectedPainLevel}/10`
+      : '';
+    navigator.clipboard.writeText(notes + extra).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     });
   };
 
-  const renderSpeechBubble = () => {
-    const displayError = error || speechError;
-    if (displayError) {
-      return (
-        <div className="text-center p-4 flex flex-col items-center gap-3">
-          <AlertTriangle className="w-12 h-12 text-red-500" />
-          <p className="text-xl font-black text-red-700">Important!</p>
-          <p className="text-lg font-bold text-red-600">{displayError}</p>
-        </div>
-      );
-    }
-
-    if (isThinking) {
-      return (
-        <div className="text-center p-6 flex flex-col items-center gap-4">
+  // ---- Render individual chat messages ----
+  const renderMessage = (msg: ChatMsg) => {
+    switch (msg.type) {
+      case 'bot':
+        return (
           <motion.div
-            animate={{ rotate: 360 }}
-            transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
-            className="w-14 h-14 rounded-full border-4 border-purple-200 border-t-purple-600"
-          />
-          <p className="text-2xl font-black text-purple-700">
-            {character.name} is thinking...
-          </p>
-          {finalTranscript && (
-            <p className="text-base text-purple-400 italic">"{finalTranscript}"</p>
-          )}
-        </div>
-      );
-    }
-
-    if (isListening) {
-      return (
-        <div className="text-center p-6 flex flex-col items-center">
-          <motion.div
-            animate={{ scale: [1, 1.2, 1] }}
-            transition={{ repeat: Infinity, duration: 1.5 }}
-            className="w-16 h-16 bg-pink-100 text-pink-500 rounded-full flex items-center justify-center mb-4"
+            key={msg.id}
+            initial={{ opacity: 0, x: -20 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="flex items-start gap-2 max-w-[85%]"
           >
-            <Mic className="w-8 h-8" />
-          </motion.div>
-          <p className="text-2xl font-black text-purple-700 animate-pulse">I'm listening...</p>
-          {interimTranscript && (
-            <p className="text-lg text-purple-400 mt-4 italic font-medium">"{interimTranscript}"</p>
-          )}
-        </div>
-      );
-    }
-
-    if (aiResult) {
-      const isPainRelated = aiResult.keywords.some(k =>
-        ['pain', 'ouch', 'hurt', 'ache', 'sore'].includes(k.toLowerCase())
-      );
-
-      return (
-        <div className="flex flex-col items-center p-2 w-full gap-4">
-          {/* Generated image */}
-          {generatedImage && (
-            <motion.img
-              src={generatedImage}
-              alt="Illustration"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="w-48 h-48 object-cover rounded-2xl shadow-md"
+            <img
+              src={`${import.meta.env.BASE_URL}${character.image}`}
+              alt={character.name}
+              className="w-10 h-10 object-contain flex-shrink-0 rounded-full bg-purple-100 p-1"
             />
-          )}
-
-          {/* Main answer */}
-          <p className="text-2xl md:text-3xl font-black text-purple-800 text-center leading-relaxed tracking-wide">
-            {aiResult.short_answer}
-          </p>
-
-          {/* Hear again button */}
-          <button
-            onClick={() => speakText(aiResult.short_answer)}
-            disabled={isSpeaking}
-            className="flex items-center gap-2 text-pink-500 font-bold hover:text-pink-600 bg-pink-50 px-4 py-2 rounded-full transition-colors disabled:opacity-50"
-          >
-            <Volume2 className="w-5 h-5" />
-            {isSpeaking ? 'Speaking...' : 'Hear it again'}
-          </button>
-
-          {/* Caregiver / clinician notes */}
-          {aiResult.extra_help && (
-            <div className="w-full bg-blue-50 border-2 border-blue-200 rounded-2xl p-4 flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <ClipboardList className="w-5 h-5 text-blue-600 flex-shrink-0" />
-                  <span className="text-sm font-black text-blue-800 uppercase tracking-wide">
-                    {isSummary ? 'Session summary — for doctor / caregiver' : 'Notes for doctor / caregiver'}
-                  </span>
-                </div>
-                <button
-                  onClick={() => handleCopyNotes(aiResult.extra_help, painLevelSelected)}
-                  className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 bg-white border border-blue-200 px-3 py-1.5 rounded-full transition-colors"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copied ? 'Copied!' : 'Copy notes'}
-                </button>
+            <div className="flex flex-col gap-1.5">
+              {msg.imageUrl && (
+                <img
+                  src={msg.imageUrl}
+                  alt="Illustration"
+                  className="w-40 h-40 object-cover rounded-2xl shadow-md"
+                />
+              )}
+              <div className="bg-white border-2 border-purple-200 rounded-3xl rounded-tl-md px-4 py-3 shadow-sm">
+                <p className="text-purple-900 font-bold text-base leading-snug whitespace-pre-wrap">{msg.text}</p>
               </div>
-              <ul className="flex flex-col gap-1.5">
-                {aiResult.extra_help
-                  .split('\n')
-                  .map(line => line.replace(/^[•\-]\s*/, '').trim())
-                  .filter(Boolean)
-                  .map((line, i) => (
-                    <li key={i} className="flex gap-2 items-start">
-                      <span className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0 mt-1.5" />
-                      <span className="text-sm text-blue-900 font-medium leading-snug">{line}</span>
-                    </li>
-                  ))}
-                {painLevelSelected !== null && (
-                  <li className="flex gap-2 items-start">
-                    <span className="w-2 h-2 rounded-full bg-orange-400 flex-shrink-0 mt-1.5" />
-                    <span className="text-sm text-blue-900 font-medium leading-snug">
-                      Pain level selected by child: <strong>{painLevelSelected}</strong> out of 10.
-                    </span>
-                  </li>
-                )}
-              </ul>
+              <button
+                onClick={() => msg.text && speakText(msg.text)}
+                disabled={isSpeaking}
+                className="flex items-center gap-1 text-pink-400 font-semibold text-xs hover:text-pink-600 transition-colors disabled:opacity-40 self-start ml-1"
+              >
+                <Volume2 className="w-3.5 h-3.5" /> Hear again
+              </button>
             </div>
-          )}
+          </motion.div>
+        );
 
-          {/* Pain scale */}
-          {isPainRelated && !painLevelSelected && !isSummary && (
-            <PainScale onSelect={handlePainSelect} />
-          )}
-          {painLevelSelected !== null && (
-            <motion.div
-              initial={{ scale: 0.8, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              className="mt-2 p-4 bg-green-100 border-4 border-green-300 rounded-3xl text-center w-full"
-            >
-              <p className="text-xl font-black text-green-800">
-                Pain level {painLevelSelected}. You are so brave! 🌟
+      case 'user':
+        return (
+          <motion.div
+            key={msg.id}
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="flex justify-end"
+          >
+            <div className="bg-purple-600 rounded-3xl rounded-tr-md px-4 py-3 shadow-sm max-w-[80%]">
+              <p className="text-white font-bold text-base leading-snug">{msg.text}</p>
+            </div>
+          </motion.div>
+        );
+
+      case 'urgent-alert':
+        return (
+          <motion.div
+            key={msg.id}
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="w-full bg-red-50 border-4 border-red-400 rounded-3xl p-4 flex flex-col gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-8 h-8 text-red-500 flex-shrink-0" />
+              <p className="text-xl font-black text-red-700">Important! Tell an adult!</p>
+            </div>
+            <p className="text-red-800 font-bold text-base">{msg.text}</p>
+            {msg.painLevel !== undefined && msg.painLevel >= 7 && (
+              <p className="text-red-700 font-black text-sm bg-red-100 rounded-2xl px-3 py-2">
+                Pain level {msg.painLevel}/10 — If very unwell: call 000
               </p>
-            </motion.div>
-          )}
-        </div>
-      );
-    }
+            )}
+          </motion.div>
+        );
 
-    if (showFallback) {
-      return (
-        <div className="text-center p-4">
-          <div className="text-6xl mb-4">🤔</div>
-          <p className="text-2xl font-black text-purple-800 mb-2">Hmm, I need a moment!</p>
-          <p className="text-lg text-purple-600 font-semibold">Try asking again or use different words.</p>
-        </div>
-      );
-    }
+      case 'doctor-notes':
+        return (
+          <motion.div
+            key={msg.id}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="w-full bg-blue-50 border-2 border-blue-200 rounded-2xl p-4 flex flex-col gap-3"
+          >
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="w-5 h-5 text-blue-600 flex-shrink-0" />
+                <span className="text-sm font-black text-blue-800 uppercase tracking-wide">
+                  Notes for doctor / caregiver
+                </span>
+              </div>
+              <button
+                onClick={() => msg.notes && handleCopyNotes(msg.notes)}
+                className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 bg-white border border-blue-200 px-3 py-1.5 rounded-full transition-colors"
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? 'Copied!' : 'Copy notes'}
+              </button>
+            </div>
+            <ul className="flex flex-col gap-1.5">
+              {(msg.notes ?? '')
+                .split('\n')
+                .map(line => line.replace(/^[•\-]\s*/, '').trim())
+                .filter(Boolean)
+                .map((line, i) => {
+                  const isUrgent = line.startsWith('🔴');
+                  return (
+                    <li key={i} className="flex gap-2 items-start">
+                      <span className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${isUrgent ? 'bg-red-400' : 'bg-blue-400'}`} />
+                      <span className={`text-sm font-medium leading-snug ${isUrgent ? 'text-red-800 font-bold' : 'text-blue-900'}`}>{line}</span>
+                    </li>
+                  );
+                })}
+              {selectedPainLevel !== null && !msg.notes?.includes('Pain level') && (
+                <li className="flex gap-2 items-start">
+                  <span className="w-2 h-2 rounded-full bg-orange-400 flex-shrink-0 mt-1.5" />
+                  <span className="text-sm text-blue-900 font-medium leading-snug">
+                    Pain level: <strong>{selectedPainLevel}/10</strong>
+                    {selectedBodyPart ? ` — location: ${selectedBodyPart}` : ''}
+                  </span>
+                </li>
+              )}
+            </ul>
+          </motion.div>
+        );
 
-    return (
-      <div className="text-center p-6">
-        <p className="text-2xl md:text-3xl font-black text-purple-800 leading-snug">
-          Hi! I'm {character.name}! <Sparkles className="inline-block text-yellow-400 w-8 h-8 -mt-2" />
-        </p>
-        <p className="text-xl text-purple-600 font-bold mt-4">
-          Tell me what the doctor said, and I'll explain it!
-        </p>
-      </div>
-    );
+      default:
+        return null;
+    }
   };
 
   return (
-    <div className="min-h-screen bg-kids-app font-sans overflow-x-hidden relative pb-24">
-      <header className="pt-6 pb-4 px-4 text-center relative z-10 flex items-center justify-between max-w-3xl mx-auto">
+    <div className="h-screen bg-kids-app font-sans flex flex-col overflow-hidden">
+      {/* Header */}
+      <header className="flex-shrink-0 pt-4 pb-3 px-4 flex items-center justify-between max-w-3xl mx-auto w-full z-10">
         <button
           onClick={onChangeBuddy}
           className="flex items-center gap-1 text-purple-600 font-bold hover:text-purple-800 bg-white/60 hover:bg-white/80 px-3 py-2 rounded-full transition-colors text-sm"
@@ -417,146 +486,147 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
           <ChevronLeft className="w-4 h-4" />
           Change buddy
         </button>
-        <h1 className="text-2xl md:text-3xl font-black text-purple-800 tracking-tight flex items-center gap-2">
-          <Heart className="text-pink-500 fill-pink-500 w-7 h-7" />
+        <h1 className="text-2xl font-black text-purple-800 tracking-tight flex items-center gap-2">
+          <Heart className="text-pink-500 fill-pink-500 w-6 h-6" />
           MediKid
         </h1>
-        <div className="w-24" />
+        <div className="flex items-center gap-2">
+          {conversationHistory.length > 0 && !isThinking && !isSummary && (
+            <button
+              onClick={handleEndSession}
+              data-testid="button-end-session"
+              className="flex items-center gap-1 text-blue-600 font-bold bg-white/70 hover:bg-white px-2.5 py-1.5 rounded-full text-xs transition-colors border border-blue-200"
+            >
+              <ClipboardList className="w-3.5 h-3.5" /> Get notes
+            </button>
+          )}
+        </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 mt-2 md:mt-4 flex flex-col items-center relative z-10">
+      {/* Chat scroll area */}
+      <div className="flex-1 overflow-y-auto px-4 pb-2 max-w-3xl mx-auto w-full">
+        <div className="flex flex-col gap-3 py-2">
+          {chatMessages.map(msg => renderMessage(msg))}
 
-        {/* Character Avatar */}
-        <motion.div
-          animate={
-            isSpeaking
-              ? { scale: [1, 1.05, 1], rotate: [0, 3, -3, 0] }
-              : { y: [0, -10, 0] }
-          }
-          transition={
-            isSpeaking
-              ? { repeat: Infinity, duration: 0.6 }
-              : { repeat: Infinity, duration: 3, ease: 'easeInOut' }
-          }
-          className="relative z-20"
-        >
-          <img
-            src={`${import.meta.env.BASE_URL}${character.image}`}
-            alt={character.name}
-            className="w-44 h-44 md:w-56 md:h-56 object-contain drop-shadow-2xl"
-          />
-        </motion.div>
-
-        {/* Speech Bubble */}
-        <div className="relative mt-2 w-full max-w-2xl mx-auto z-10">
-          <div className="absolute -top-4 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[16px] border-l-transparent border-r-[16px] border-r-transparent border-b-[20px] border-b-white z-20" />
-          <div className="absolute -top-6 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[22px] border-l-transparent border-r-[22px] border-r-transparent border-b-[26px] border-b-purple-200 z-10" />
-
-          <motion.div
-            layout
-            className="relative bg-white rounded-[2rem] p-6 md:p-8 shadow-xl border-[6px] border-purple-200 z-20"
-          >
-            <AnimatePresence mode="wait">
+          {/* Inline pain scale */}
+          <AnimatePresence>
+            {painFlowStep === 'pain-scale' && (
               <motion.div
-                key={isThinking ? 'thinking' : isListening ? 'listening' : aiResult ? 'result' : showFallback ? 'fallback' : 'idle'}
-                initial={{ opacity: 0, y: 10 }}
+                key="pain-scale-inline"
+                initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
+                exit={{ opacity: 0 }}
+                className="w-full"
               >
-                {renderSpeechBubble()}
+                <PainScale onSelect={handlePainScaleSelect} />
               </motion.div>
-            </AnimatePresence>
-          </motion.div>
-        </div>
+            )}
+          </AnimatePresence>
 
-        {/* Session turn counter */}
-        <AnimatePresence>
-          {conversationHistory.length > 0 && !isSummary && (
-            <motion.p
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="mt-4 text-sm font-bold text-purple-400"
+          {/* Inline body map */}
+          <AnimatePresence>
+            {painFlowStep === 'body-map' && (
+              <motion.div
+                key="body-map-inline"
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="w-full flex justify-center"
+              >
+                <BodyMap onSelect={handleBodyPartSelect} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Thinking indicator */}
+          {isThinking && (
+            <motion.div
+              initial={{ opacity: 0, x: -10 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="flex items-center gap-2"
             >
-              {conversationHistory.length / 2} {conversationHistory.length / 2 === 1 ? 'question' : 'questions'} this session
-            </motion.p>
+              <img
+                src={`${import.meta.env.BASE_URL}${character.image}`}
+                alt={character.name}
+                className="w-10 h-10 object-contain flex-shrink-0 rounded-full bg-purple-100 p-1"
+              />
+              <div className="bg-white border-2 border-purple-200 rounded-3xl rounded-tl-md px-4 py-3 shadow-sm">
+                <div className="flex gap-1.5 items-center h-5">
+                  {[0, 1, 2].map(i => (
+                    <motion.span
+                      key={i}
+                      animate={{ y: [0, -6, 0] }}
+                      transition={{ repeat: Infinity, duration: 0.8, delay: i * 0.15 }}
+                      className="w-2.5 h-2.5 bg-purple-400 rounded-full block"
+                    />
+                  ))}
+                </div>
+              </div>
+            </motion.div>
           )}
-        </AnimatePresence>
 
-        {/* Buttons */}
-        <div className="mt-6 flex flex-col items-center gap-4">
-          {/* Main listen button — hidden during summary */}
-          {!isSummary && (
+          {/* Interim transcript bubble */}
+          {isListening && interimTranscript && (
+            <div className="flex justify-end">
+              <div className="bg-purple-300/60 rounded-3xl rounded-tr-md px-4 py-3 max-w-[80%]">
+                <p className="text-purple-900 font-semibold text-base italic opacity-80">{interimTranscript}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Speech error */}
+          {speechError && (
+            <div className="flex items-center gap-2 bg-red-50 border-2 border-red-300 rounded-2xl p-3">
+              <AlertTriangle className="w-5 h-5 text-red-500" />
+              <p className="text-red-700 font-bold text-sm">{speechError}</p>
+            </div>
+          )}
+
+          <div ref={chatEndRef} />
+        </div>
+      </div>
+
+      {/* Bottom input bar */}
+      <div className="flex-shrink-0 bg-white/80 backdrop-blur-sm border-t-2 border-purple-100 px-4 py-3 max-w-3xl mx-auto w-full">
+        {isSummary ? (
+          <div className="flex justify-center">
+            <ActionButton variant="primary" size="xl" onClick={handleNewSession} data-testid="button-new-session">
+              <RefreshCw className="w-6 h-6" /> Start new session
+            </ActionButton>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3">
             <ActionButton
               variant={isListening ? 'danger' : 'primary'}
               size="xl"
               onClick={handleListenClick}
-              className="w-full sm:w-auto px-12"
               disabled={isThinking}
               data-testid="button-listen"
+              className="flex-1"
             >
               {isListening ? (
-                <><MicOff className="w-8 h-8" /> Stop Listening</>
+                <><MicOff className="w-6 h-6" /> Stop Listening</>
               ) : (
-                <><Mic className="w-8 h-8" /> Listen to Kid</>
+                <><Mic className="w-6 h-6" /> <Sparkles className="w-4 h-4" /> Talk to {character.name}</>
               )}
             </ActionButton>
-          )}
-
-          <AnimatePresence>
-            {/* Ask something else — shown after a result (but not in summary) */}
-            {(aiResult || showFallback) && !isListening && !isThinking && !isSummary && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.8 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.8 }}
-                className="flex flex-col items-center gap-3"
-              >
-                <ActionButton variant="secondary" size="md" onClick={handleReset} data-testid="button-ask-again">
-                  <RefreshCw className="w-5 h-5" /> Ask something else
-                </ActionButton>
-              </motion.div>
-            )}
-
-            {/* End session — shown when history exists and not already summarising */}
-            {conversationHistory.length > 0 && !isThinking && !isSummary && !isListening && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.8 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.8 }}
-              >
-                <ActionButton
-                  variant="danger"
-                  size="md"
-                  onClick={handleEndSession}
-                  data-testid="button-end-session"
-                >
-                  <ClipboardList className="w-5 h-5" /> End session and get notes
-                </ActionButton>
-              </motion.div>
-            )}
-
-            {/* New session — shown after summary is displayed */}
-            {isSummary && !isThinking && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.8 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.8 }}
-              >
-                <ActionButton variant="primary" size="xl" onClick={handleNewSession} data-testid="button-new-session">
-                  <RefreshCw className="w-6 h-6" /> Start new session
-                </ActionButton>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </main>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-// Helper hook to fire translate when a new final transcript arrives
+// ---- Helpers ----
+const painLabels: Record<number, string> = {
+  0: "No ouchie",
+  2: "Tiny bit",
+  4: "A little",
+  6: "More hurt",
+  8: "Big hurt",
+  10: "Worst hurt",
+};
+
 function useSpeechEffect(
   finalTranscript: string,
   onTranscript: (t: string) => Promise<void>,
