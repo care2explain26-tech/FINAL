@@ -51,12 +51,13 @@ interface HomeProps {
   character: Character;
   location: string;
   onChangeBuddy: () => void;
+  onHistory: () => void;
 }
 
 let msgId = 0;
 const nextId = () => String(++msgId);
 
-export default function Home({ character, location, onChangeBuddy }: HomeProps) {
+export default function Home({ character, location, onChangeBuddy, onHistory }: HomeProps) {
   const {
     isListening,
     interimTranscript,
@@ -85,9 +86,35 @@ export default function Home({ character, location, onChangeBuddy }: HomeProps) 
   const [copied, setCopied] = useState(false);
   const [conversationHistory, setConversationHistory] = useState<ConversationMessage[]>([]);
   const [isSummary, setIsSummary] = useState(false);
+  const [sessionId, setSessionId] = useState<number | null>(null);
+  const [sessionFlags, setSessionFlags] = useState({ isHighPain: false, isSafeguarding: false });
+
+  // Create a session record as soon as the chat loads
+  useEffect(() => {
+    fetch(`${BASE}/api/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ location, characterName: character.name }),
+    })
+      .then(r => r.json())
+      .then((s: { id: number }) => setSessionId(s.id))
+      .catch(() => {}); // silently fail — session history is non-critical
+  }, [BASE, location, character.name]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const sessionIdRef = useRef<number | null>(null);
+  sessionIdRef.current = sessionId;
+
+  const updateSession = useCallback((patch: Record<string, unknown>) => {
+    const id = sessionIdRef.current;
+    if (!id) return;
+    fetch(`${BASE}/api/sessions/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    }).catch(() => {});
+  }, [BASE]);
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -161,6 +188,13 @@ export default function Home({ character, location, onChangeBuddy }: HomeProps) 
     const isMedium = level >= 5 && level < 7;
 
     if (isUrgent) {
+      setSessionFlags(f => ({ ...f, isHighPain: true }));
+      updateSession({ isHighPain: true, painLevel: level });
+    } else {
+      updateSession({ painLevel: level });
+    }
+
+    if (isUrgent) {
       const alertText = "That sounds like a really big ouchie. Please tell a grown-up right now! If you feel really sick, they should call 000.";
       addMsg({ type: 'urgent-alert', text: alertText, painLevel: level });
       await speakText(alertText);
@@ -184,6 +218,7 @@ export default function Home({ character, location, onChangeBuddy }: HomeProps) 
     setPainFlowStep('done');
 
     addMsg({ type: 'user', text: `It hurts in my: ${part}` });
+    updateSession({ bodyPart: part });
 
     const reassurance = `You are SO brave telling me that! Your ${part} hurts. The doctor and grown-ups will know and help you feel better soon. You did an amazing job!`;
     addMsg({ type: 'bot', text: reassurance });
@@ -240,6 +275,8 @@ export default function Home({ character, location, onChangeBuddy }: HomeProps) 
 
       // Safeguarding alert
       if (data.is_safeguarding) {
+        setSessionFlags(f => ({ ...f, isSafeguarding: true }));
+        updateSession({ isSafeguarding: true });
         addMsg({ type: 'bot', text: data.short_answer });
         await speakText(data.short_answer);
         addMsg({ type: 'safeguarding-alert', notes: data.extra_help });
@@ -313,6 +350,12 @@ export default function Home({ character, location, onChangeBuddy }: HomeProps) 
       setIsThinking(false);
       addMsg({ type: 'bot', text: data.short_answer });
       if (data.extra_help) addMsg({ type: 'doctor-notes', notes: data.extra_help });
+      // Save summary to session and mark as ended
+      updateSession({
+        chatSummary: data.extra_help || '',
+        ...sessionFlags,
+        end: true,
+      });
       await speakText(data.short_answer);
     } catch {
       setIsThinking(false);
@@ -343,12 +386,23 @@ export default function Home({ character, location, onChangeBuddy }: HomeProps) 
     setConversationHistory([]);
     setIsSummary(false);
     setCopied(false);
+    setSessionId(null);
+    setSessionFlags({ isHighPain: false, isSafeguarding: false });
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
     setIsSpeaking(false);
     setIsThinking(false);
+    // Create a fresh session record
+    fetch(`${BASE}/api/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ location, characterName: character.name }),
+    })
+      .then(r => r.json())
+      .then((s: { id: number }) => setSessionId(s.id))
+      .catch(() => {});
   };
 
   const handleCopyNotes = (notes: string) => {
@@ -548,6 +602,12 @@ export default function Home({ character, location, onChangeBuddy }: HomeProps) 
               <ClipboardList className="w-3.5 h-3.5" /> Get notes
             </button>
           )}
+          <button
+            onClick={onHistory}
+            className="flex items-center gap-1 text-purple-600 font-bold bg-white/70 hover:bg-white px-2.5 py-1.5 rounded-full text-xs transition-colors border border-purple-200"
+          >
+            History
+          </button>
         </div>
       </header>
 

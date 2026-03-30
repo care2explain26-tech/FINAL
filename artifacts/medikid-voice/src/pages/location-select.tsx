@@ -3,6 +3,7 @@ import { Home, BookOpen, Trees, Stethoscope, Building2, Star } from "lucide-reac
 
 interface LocationSelectProps {
   onSelect: (location: string) => void;
+  onHistory: () => void;
 }
 
 const locations = [
@@ -68,9 +69,17 @@ const locations = [
   },
 ];
 
-export default function LocationSelect({ onSelect }: LocationSelectProps) {
+export default function LocationSelect({ onSelect, onHistory }: LocationSelectProps) {
   return (
     <div className="min-h-screen bg-kids-app font-sans overflow-x-hidden flex flex-col items-center pt-10 pb-24 px-4">
+      <div className="w-full max-w-2xl flex justify-end mb-2">
+        <button
+          onClick={onHistory}
+          className="flex items-center gap-1.5 text-purple-600 font-bold hover:text-purple-800 bg-white/70 hover:bg-white px-3 py-2 rounded-full transition-colors text-sm border border-purple-200"
+        >
+          Chat History
+        </button>
+      </div>
       <motion.div
         initial={{ y: -40, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}

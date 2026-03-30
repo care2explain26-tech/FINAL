@@ -9,11 +9,12 @@ import Home from "@/pages/home";
 import NotFound from "@/pages/not-found";
 import CharacterSelect from "@/pages/character-select";
 import LocationSelect from "@/pages/location-select";
+import History from "@/pages/history";
 import { Character } from "@/lib/characters";
 
 const queryClient = new QueryClient();
 
-type AppStep = "location" | "character" | "home";
+type AppStep = "location" | "character" | "home" | "history";
 
 function Router() {
   const [step, setStep] = useState<AppStep>("location");
@@ -36,66 +37,44 @@ function Router() {
   };
 
   const slideVariants = {
-    enter: (dir: number) => ({ opacity: 0, x: dir > 0 ? 100 : -100 }),
+    enter: { opacity: 0, x: 80 },
     center: { opacity: 1, x: 0 },
-    exit: (dir: number) => ({ opacity: 0, x: dir > 0 ? -100 : 100 }),
+    exit: { opacity: 0, x: -80 },
   };
 
-  const stepIndex: Record<AppStep, number> = { location: 0, character: 1, home: 2 };
-
   return (
-    <AnimatePresence mode="wait" custom={1}>
+    <AnimatePresence mode="wait">
       {step === "location" && (
-        <motion.div
-          key="location"
-          custom={stepIndex.location}
-          variants={slideVariants}
-          initial="enter"
-          animate="center"
-          exit="exit"
-          transition={{ duration: 0.3 }}
-          className="min-h-screen"
-        >
-          <LocationSelect onSelect={handleLocationSelect} />
+        <motion.div key="location" variants={slideVariants} initial="enter" animate="center" exit="exit" transition={{ duration: 0.25 }} className="min-h-screen">
+          <LocationSelect onSelect={handleLocationSelect} onHistory={() => setStep("history")} />
         </motion.div>
       )}
 
       {step === "character" && (
-        <motion.div
-          key="character"
-          custom={stepIndex.character}
-          variants={slideVariants}
-          initial="enter"
-          animate="center"
-          exit="exit"
-          transition={{ duration: 0.3 }}
-          className="min-h-screen"
-        >
+        <motion.div key="character" variants={slideVariants} initial="enter" animate="center" exit="exit" transition={{ duration: 0.25 }} className="min-h-screen">
           <CharacterSelect onSelect={handleCharacterSelect} />
         </motion.div>
       )}
 
       {step === "home" && selectedCharacter && (
-        <motion.div
-          key="home"
-          custom={stepIndex.home}
-          variants={slideVariants}
-          initial="enter"
-          animate="center"
-          exit="exit"
-          transition={{ duration: 0.3 }}
-          className="min-h-screen"
-        >
+        <motion.div key="home" variants={slideVariants} initial="enter" animate="center" exit="exit" transition={{ duration: 0.25 }} className="min-h-screen">
           <Switch>
             <Route path="/">
               <Home
                 character={selectedCharacter}
                 location={selectedLocation}
                 onChangeBuddy={handleChangeBuddy}
+                onHistory={() => setStep("history")}
               />
             </Route>
             <Route component={NotFound} />
           </Switch>
+        </motion.div>
+      )}
+
+      {step === "history" && (
+        <motion.div key="history" variants={slideVariants} initial="enter" animate="center" exit="exit" transition={{ duration: 0.25 }} className="min-h-screen">
+          <History onBack={() => setStep(selectedCharacter ? "home" : "location")} />
         </motion.div>
       )}
     </AnimatePresence>
