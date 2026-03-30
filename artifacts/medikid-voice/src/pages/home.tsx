@@ -237,7 +237,7 @@ export default function Home({ character, onChangeBuddy }: HomeProps) {
           )}
 
           {/* Main answer */}
-          <p className="text-xl md:text-2xl font-black text-purple-800 text-center leading-snug">
+          <p className="text-2xl md:text-3xl font-black text-purple-800 text-center leading-relaxed tracking-wide">
             {aiResult.short_answer}
           </p>
 
