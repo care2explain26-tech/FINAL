@@ -52,7 +52,7 @@ function Router() {
 
       {step === "character" && (
         <motion.div key="character" variants={slideVariants} initial="enter" animate="center" exit="exit" transition={{ duration: 0.25 }} className="min-h-screen">
-          <CharacterSelect onSelect={handleCharacterSelect} />
+          <CharacterSelect onSelect={handleCharacterSelect} onBack={() => setStep("location")} />
         </motion.div>
       )}
 

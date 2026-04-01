@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Home, BookOpen, Trees, Stethoscope, Building2, Star } from "lucide-react";
+import { Home, BookOpen, Stethoscope } from "lucide-react";
 
 interface LocationSelectProps {
   onSelect: (location: string) => void;
@@ -28,16 +28,6 @@ const locations = [
     illustrationBg: "bg-blue-200",
   },
   {
-    id: "park",
-    label: "Park",
-    desc: "At the park",
-    Icon: Trees,
-    bg: "bg-green-100",
-    border: "border-green-400",
-    iconColor: "text-green-600",
-    illustrationBg: "bg-green-200",
-  },
-  {
     id: "clinic",
     label: "Clinic",
     desc: "Doctor's clinic",
@@ -47,37 +37,18 @@ const locations = [
     iconColor: "text-purple-500",
     illustrationBg: "bg-purple-200",
   },
-  {
-    id: "hospital",
-    label: "Hospital",
-    desc: "At the hospital",
-    Icon: Building2,
-    bg: "bg-pink-100",
-    border: "border-pink-400",
-    iconColor: "text-pink-500",
-    illustrationBg: "bg-pink-200",
-  },
-  {
-    id: "playground",
-    label: "Playground",
-    desc: "At the playground",
-    Icon: Star,
-    bg: "bg-yellow-100",
-    border: "border-yellow-400",
-    iconColor: "text-yellow-600",
-    illustrationBg: "bg-yellow-200",
-  },
 ];
 
 export default function LocationSelect({ onSelect, onHistory }: LocationSelectProps) {
   return (
-    <div className="min-h-screen bg-kids-app font-sans overflow-x-hidden flex flex-col items-center pt-10 pb-24 px-4">
+    <div className="min-h-screen bg-white font-sans overflow-x-hidden flex flex-col items-center pt-10 pb-24 px-4">
       <div className="w-full max-w-2xl flex justify-end mb-2">
         <button
           onClick={onHistory}
-          className="flex items-center gap-1.5 text-purple-600 font-bold hover:text-purple-800 bg-white/70 hover:bg-white px-3 py-2 rounded-full transition-colors text-sm border border-purple-200"
+          data-testid="button-history"
+          className="flex items-center gap-1.5 text-purple-600 font-bold hover:text-purple-800 bg-purple-50 hover:bg-purple-100 px-3 py-2 rounded-full transition-colors text-sm border border-purple-200"
         >
-          Chat History
+          Session History
         </button>
       </div>
       <motion.div
@@ -86,15 +57,18 @@ export default function LocationSelect({ onSelect, onHistory }: LocationSelectPr
         transition={{ type: "spring", bounce: 0.5 }}
         className="text-center mb-10"
       >
-        <h1 className="text-4xl md:text-5xl font-black text-purple-800 tracking-tight drop-shadow-sm mb-3">
-          Where are you today?
+        <h1 className="text-4xl md:text-5xl font-black text-purple-800 tracking-tight drop-shadow-sm mb-2">
+          Care2Explain
         </h1>
-        <p className="text-xl md:text-2xl text-purple-600 font-bold">
-          Tap the place you are right now!
+        <p className="text-lg md:text-xl text-purple-500 font-bold mb-6">
+          Where are you today?
+        </p>
+        <p className="text-base md:text-lg text-purple-600 font-semibold">
+          Tap the picture that shows where you are!
         </p>
       </motion.div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-5 max-w-2xl mx-auto w-full">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5 max-w-2xl mx-auto w-full">
         {locations.map((loc, index) => {
           const { Icon } = loc;
           return (

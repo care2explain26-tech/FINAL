@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, ClipboardList, Copy, Check, AlertTriangle, ShieldAlert, ChevronDown, ChevronUp, Heart } from 'lucide-react';
+import { ChevronLeft, ClipboardList, Copy, Check, AlertTriangle, ShieldAlert, ChevronDown, ChevronUp } from 'lucide-react';
 import { ActionButton } from '@/components/ui/action-button';
 
 interface Session {
@@ -181,7 +181,7 @@ export default function History({ onBack }: HistoryProps) {
   }, []);
 
   return (
-    <div className="min-h-screen bg-kids-app font-sans flex flex-col">
+    <div className="min-h-screen bg-white font-sans flex flex-col">
       <header className="flex-shrink-0 pt-4 pb-3 px-4 flex items-center justify-between max-w-3xl mx-auto w-full">
         <button
           onClick={onBack}
@@ -190,9 +190,8 @@ export default function History({ onBack }: HistoryProps) {
           <ChevronLeft className="w-4 h-4" />
           Back
         </button>
-        <h1 className="text-2xl font-black text-purple-800 tracking-tight flex items-center gap-2">
-          <Heart className="text-pink-500 fill-pink-500 w-6 h-6" />
-          Chat History
+        <h1 className="text-2xl font-black text-purple-800 tracking-tight">
+          Session History
         </h1>
         <div className="w-20" />
       </header>

@@ -60,8 +60,8 @@
 }
 
 :root {
-  /* Pastel Sky Blue Background */
-  --background: 210 100% 97%;
+  /* White background */
+  --background: 0 0% 100%;
   /* Deep Navy/Purple text for high contrast but soft feel */
   --foreground: 240 50% 25%;
   

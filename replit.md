@@ -4,6 +4,18 @@
 
 pnpm workspace monorepo using TypeScript. Each package manages its own dependencies.
 
+## Care2Explain (formerly MediKid Voice Translator)
+
+`artifacts/medikid-voice` — A child-friendly AI AAC-style communication tool (Care2Explain). Helps children explain symptoms to caregivers and clinicians.
+
+### Key architecture:
+- **Child View** — simplified chat interface with buddy character, pain scale, body map, voice input, caregiver-assisted text input
+- **Caregiver / Clinician View** — persistent toggle showing session metadata, live transcript, auto-accumulated clinician notes, and safeguarding/high-pain flags
+- Both views share the same session state in `home.tsx`; `doctor-notes` messages are only visible to caregivers
+- `src/components/caregiver-panel.tsx` — dedicated caregiver/clinician panel component
+- Location options: Home, School, Clinic only
+- Branding: Care2Explain (no heart emoji, white background)
+
 ## Stack
 
 - **Monorepo tool**: pnpm workspaces

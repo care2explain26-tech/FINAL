@@ -1,9 +1,9 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart,
+  Mic, MicOff, Volume2, Sparkles, RefreshCw,
   ChevronLeft, AlertTriangle, ShieldAlert, ClipboardList, Copy, Check,
-  Bell, Phone, X, BellRing,
+  Bell, Phone, X, BellRing, Send, UserCheck,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -11,6 +11,7 @@ import { useSpeech } from '@/hooks/use-speech';
 import { ActionButton } from '@/components/ui/action-button';
 import { PainScale } from '@/components/pain-scale';
 import { BodyMap } from '@/components/body-map';
+import { CaregiverPanel } from '@/components/caregiver-panel';
 import type { Character } from '@/lib/characters';
 
 interface AIResponse {
@@ -29,7 +30,6 @@ interface ConversationMessage {
   content: string;
 }
 
-// ---- Chat message types ----
 type ChatMessageType =
   | 'bot'
   | 'user'
@@ -85,12 +85,15 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
 
   const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 
+  // ---- View mode ----
+  const [viewMode, setViewMode] = useState<'child' | 'caregiver'>('child');
+
   // ---- Chat state ----
   const [chatMessages, setChatMessages] = useState<ChatMsg[]>([
     {
       id: nextId(),
       type: 'bot',
-      text: `Hi! I'm ${character.name}! I'm here to help. You're at ${location} today.\nTell me what's happening and I'll explain it! 🌟`,
+      text: `Hi! I'm ${character.name}! I'm here to help. You're at ${location} today.\nTell me what's happening and I'll explain it!`,
     },
   ]);
   const [painFlowStep, setPainFlowStep] = useState<null | 'pain-scale' | 'body-map' | 'done'>(null);
@@ -103,6 +106,16 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
   const [isSummary, setIsSummary] = useState(false);
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [sessionFlags, setSessionFlags] = useState({ isHighPain: false, isSafeguarding: false });
+
+  // ---- Session notes (auto-accumulated for caregiver view) ----
+  const [sessionNotes, setSessionNotes] = useState<string[]>([]);
+
+  // ---- Session start time ----
+  const [sessionStartTime] = useState<Date>(new Date());
+
+  // ---- Caregiver-assisted input ----
+  const [showCaregiverInput, setShowCaregiverInput] = useState(false);
+  const [caregiverInputText, setCaregiverInputText] = useState('');
 
   // ---- Caregiver settings ----
   const [showCaregiverModal, setShowCaregiverModal] = useState(false);
@@ -121,7 +134,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     })
       .then(r => r.json())
       .then((s: { id: number }) => setSessionId(s.id))
-      .catch(() => {}); // silently fail — session history is non-critical
+      .catch(() => {});
   }, [BASE, location, character.name]);
 
   // Load caregiver settings on mount
@@ -182,13 +195,19 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     }
   }, [BASE, caregiverForm]);
 
-  // Auto-scroll to bottom when new messages arrive
+  // Auto-scroll to bottom when new messages arrive (child view only)
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages, isThinking, painFlowStep]);
+    if (viewMode === 'child') {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [chatMessages, isThinking, painFlowStep, viewMode]);
 
   const addMsg = useCallback((msg: Omit<ChatMsg, 'id'>) => {
     setChatMessages(prev => [...prev, { ...msg, id: nextId() }]);
+    // Auto-accumulate doctor-notes into sessionNotes for caregiver view
+    if (msg.type === 'doctor-notes' && msg.notes) {
+      setSessionNotes(prev => [...prev, msg.notes!]);
+    }
   }, []);
 
   const speakText = useCallback(async (text: string) => {
@@ -247,7 +266,6 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     setSelectedPainLevel(level);
     setPainFlowStep('body-map');
 
-    // Record selection as user message
     addMsg({ type: 'user', text: `I picked: ${painLabels[level] ?? `level ${level}`}` });
 
     const isUrgent = level >= 7;
@@ -290,16 +308,15 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     addMsg({ type: 'bot', text: reassurance });
     await speakText(reassurance);
 
-    // Build doctor notes
     const urgency = selectedPainLevel !== null
-      ? selectedPainLevel >= 7 ? '🔴 URGENT' : selectedPainLevel >= 5 ? '🟡 See doctor soon' : '🟢 Monitor'
+      ? selectedPainLevel >= 7 ? 'URGENT' : selectedPainLevel >= 5 ? 'See doctor soon' : 'Monitor'
       : '';
 
     const notes = [
       `Location today: ${location}`,
       `Body part: ${part}`,
       selectedPainLevel !== null ? `Pain level (child-reported): ${selectedPainLevel}/10` : '',
-      urgency,
+      urgency ? `Urgency: ${urgency}` : '',
       selectedPainLevel !== null && selectedPainLevel >= 7
         ? 'Caregiver advised to call 000 or seek emergency care if child feels very unwell.'
         : '',
@@ -313,7 +330,6 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
   const handleTranscript = useCallback(async (transcript: string, historySnapshot?: ConversationMessage[]) => {
     if (!transcript.trim()) return;
 
-    // Add user message bubble
     addMsg({ type: 'user', text: transcript });
 
     setIsThinking(true);
@@ -339,7 +355,6 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
         return;
       }
 
-      // Safeguarding alert
       if (data.is_safeguarding) {
         setSessionFlags(f => ({ ...f, isSafeguarding: true }));
         updateSession({ isSafeguarding: true });
@@ -353,20 +368,16 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
         return;
       }
 
-      // Fetch image in background
       const imgPromise = data.image_prompt ? generateImage(data.image_prompt) : Promise.resolve(null);
 
-      // Update history
       const userMsg: ConversationMessage = { role: 'user', content: `${transcript} [Character: ${character.name}]` };
       const assistantMsg: ConversationMessage = { role: 'assistant', content: JSON.stringify(data) };
       setConversationHistory(prev => [...prev, userMsg, assistantMsg]);
 
-      // Speak
       await speakText(data.short_answer);
 
       const imgUrl = await imgPromise;
 
-      // Add bot answer bubble
       addMsg({ type: 'bot', text: data.short_answer, imageUrl: imgUrl ?? undefined });
 
       const isPainRelated = data.keywords.some(k =>
@@ -374,21 +385,17 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       );
 
       if (isPainRelated && painFlowStep === null) {
-        // Kick off pain flow
         setPainFlowStep('pain-scale');
         const prompt = "Oh no! Does it hurt? Can you show me how much it hurts? Pick the face that matches!";
         addMsg({ type: 'bot', text: prompt });
         await speakText(prompt);
       } else {
-        // Confetti for non-pain answers
         if (!isPainRelated) triggerConfetti();
 
-        // Show doctor notes if present
         if (data.extra_help) {
           addMsg({ type: 'doctor-notes', notes: data.extra_help });
         }
 
-        // After a procedure explanation, ask a comfort/understanding check
         if (data.is_procedure_explanation && data.procedure_name) {
           const checkPrompt = `Did you understand what a ${data.procedure_name} is? Is that okay?`;
           addMsg({ type: 'bot', text: checkPrompt });
@@ -424,7 +431,6 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       setIsThinking(false);
       addMsg({ type: 'bot', text: data.short_answer });
       if (data.extra_help) addMsg({ type: 'doctor-notes', notes: data.extra_help });
-      // Save summary to session and mark as ended
       updateSession({
         chatSummary: data.extra_help || '',
         ...sessionFlags,
@@ -448,6 +454,13 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     }
   };
 
+  const handleCaregiverSubmit = () => {
+    const text = caregiverInputText.trim();
+    if (!text) return;
+    setCaregiverInputText('');
+    handleTranscript(text);
+  };
+
   const handleNewSession = () => {
     setChatMessages([{
       id: nextId(),
@@ -462,13 +475,15 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     setCopied(false);
     setSessionId(null);
     setSessionFlags({ isHighPain: false, isSafeguarding: false });
+    setSessionNotes([]);
+    setShowCaregiverInput(false);
+    setCaregiverInputText('');
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
     setIsSpeaking(false);
     setIsThinking(false);
-    // Create a fresh session record
     fetch(`${BASE}/api/sessions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -479,28 +494,24 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       .catch(() => {});
   };
 
-  // ---- Comfort check handler (thumbs up / thumbs down) ----
-  const handleComfortCheck = useCallback(async (msgId: string, understood: boolean, procedureName: string) => {
-    // Mark the comfort-check card as answered so buttons disappear
-    setChatMessages(prev => prev.map(m => m.id === msgId ? { ...m, answered: true } : m));
+  // ---- Comfort check handler ----
+  const handleComfortCheck = useCallback(async (id: string, understood: boolean, procedureName: string) => {
+    setChatMessages(prev => prev.map(m => m.id === id ? { ...m, answered: true } : m));
 
     if (understood) {
-      // Thumbs up — celebrate!
-      const praise = `Amazing! You are so brave and smart! You've got this! 🌟`;
-      addMsg({ type: 'user', text: 'Yes! I understand! 👍' });
+      const praise = `Amazing! You are so brave and smart! You've got this!`;
+      addMsg({ type: 'user', text: 'Yes! I understand!' });
       addMsg({ type: 'bot', text: praise });
       triggerConfetti();
       await speakText(praise);
     } else {
-      // Thumbs down — generate a friendly cartoon image + show visual reassurance
-      addMsg({ type: 'user', text: "I don't get it 👎" });
+      addMsg({ type: 'user', text: "I don't get it" });
 
       const reassure = `That's okay! Let me show you a picture — it will be safe and will help you feel better!`;
       addMsg({ type: 'bot', text: reassure });
       await speakText(reassure);
 
       setIsThinking(true);
-      // Generate a child-friendly cartoon image of the procedure
       const imgPrompt =
         `Simple block-art cartoon illustration of a ${procedureName} for a child. ` +
         `The scene shows a friendly cartoon character happily having or seeing the ${procedureName}. ` +
@@ -510,27 +521,24 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       const imgUrl = await generateImage(imgPrompt);
       setIsThinking(false);
 
-      addMsg({
-        type: 'procedure-visual',
-        procedureName,
-        imageUrl: imgUrl ?? undefined,
-      });
+      addMsg({ type: 'procedure-visual', procedureName, imageUrl: imgUrl ?? undefined });
 
       const simpleExplain = `A ${procedureName} takes a picture inside your body. It does not hurt. It helps the doctor help you!`;
       addMsg({ type: 'bot', text: simpleExplain });
       await speakText(simpleExplain);
     }
-  }, [addMsg, speakText, generateImage, triggerConfetti]);
+  }, [addMsg, speakText, generateImage]);
 
   const handleCopyNotes = (notes: string) => {
-    const extra = selectedPainLevel !== null
-      ? `\nPain level selected: ${selectedPainLevel}/10`
-      : '';
+    const extra = selectedPainLevel !== null ? `\nPain level selected: ${selectedPainLevel}/10` : '';
     navigator.clipboard.writeText(notes + extra).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     });
   };
+
+  // ---- Child-facing messages (doctor-notes are hidden from child view) ----
+  const childVisibleMessages = chatMessages.filter(m => m.type !== 'doctor-notes');
 
   // ---- Render individual chat messages ----
   const renderMessage = (msg: ChatMsg) => {
@@ -615,77 +623,29 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
           >
             <div className="flex items-center gap-2">
               <ShieldAlert className="w-8 h-8 text-amber-600 flex-shrink-0" />
-              <p className="text-xl font-black text-amber-800">Important — for caregiver</p>
+              <p className="text-xl font-black text-amber-800">Please tell a trusted adult!</p>
             </div>
-            <ul className="flex flex-col gap-1.5">
-              {(msg.notes ?? '')
-                .split('\n')
-                .map(line => line.replace(/^[•\-]\s*/, '').trim())
-                .filter(Boolean)
-                .map((line, i) => {
-                  const isSGAlert = line.includes('SAFEGUARDING ALERT');
-                  return (
-                    <li key={i} className={`flex gap-2 items-start ${isSGAlert ? 'bg-amber-100 rounded-xl px-3 py-2' : ''}`}>
-                      <span className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${isSGAlert ? 'bg-amber-600' : 'bg-amber-400'}`} />
-                      <span className={`text-sm leading-snug ${isSGAlert ? 'font-black text-amber-900 text-base' : 'font-medium text-amber-900'}`}>{line}</span>
-                    </li>
-                  );
-                })}
-            </ul>
+            {msg.notes && (
+              <ul className="flex flex-col gap-1.5 bg-amber-100/50 rounded-2xl p-3">
+                {msg.notes
+                  .split('\n')
+                  .map(line => line.replace(/^[•\-]\s*/, '').trim())
+                  .filter(Boolean)
+                  .map((line, i) => {
+                    const isSGAlert = line.includes('SAFEGUARDING') || line.includes('safeguarding');
+                    return (
+                      <li key={i} className="flex gap-2 items-start">
+                        <span className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${isSGAlert ? 'bg-amber-600' : 'bg-amber-400'}`} />
+                        <span className={`text-sm leading-snug ${isSGAlert ? 'font-black text-amber-900 text-base' : 'font-medium text-amber-900'}`}>{line}</span>
+                      </li>
+                    );
+                  })}
+              </ul>
+            )}
             <div className="flex items-center gap-2 bg-amber-100 rounded-2xl px-3 py-2 mt-1">
               <ShieldAlert className="w-4 h-4 text-amber-700 flex-shrink-0" />
               <p className="text-xs font-bold text-amber-800">Follow your local child-safety or safeguarding procedures.</p>
             </div>
-          </motion.div>
-        );
-
-      case 'doctor-notes':
-        return (
-          <motion.div
-            key={msg.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="w-full bg-blue-50 border-2 border-blue-200 rounded-2xl p-4 flex flex-col gap-3"
-          >
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div className="flex items-center gap-2">
-                <ClipboardList className="w-5 h-5 text-blue-600 flex-shrink-0" />
-                <span className="text-sm font-black text-blue-800 uppercase tracking-wide">
-                  Notes for doctor / caregiver
-                </span>
-              </div>
-              <button
-                onClick={() => msg.notes && handleCopyNotes(msg.notes)}
-                className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 bg-white border border-blue-200 px-3 py-1.5 rounded-full transition-colors"
-              >
-                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? 'Copied!' : 'Copy notes'}
-              </button>
-            </div>
-            <ul className="flex flex-col gap-1.5">
-              {(msg.notes ?? '')
-                .split('\n')
-                .map(line => line.replace(/^[•\-]\s*/, '').trim())
-                .filter(Boolean)
-                .map((line, i) => {
-                  const isUrgent = line.startsWith('🔴');
-                  return (
-                    <li key={i} className="flex gap-2 items-start">
-                      <span className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${isUrgent ? 'bg-red-400' : 'bg-blue-400'}`} />
-                      <span className={`text-sm font-medium leading-snug ${isUrgent ? 'text-red-800 font-bold' : 'text-blue-900'}`}>{line}</span>
-                    </li>
-                  );
-                })}
-              {selectedPainLevel !== null && !msg.notes?.includes('Pain level') && (
-                <li className="flex gap-2 items-start">
-                  <span className="w-2 h-2 rounded-full bg-orange-400 flex-shrink-0 mt-1.5" />
-                  <span className="text-sm text-blue-900 font-medium leading-snug">
-                    Pain level: <strong>{selectedPainLevel}/10</strong>
-                    {selectedBodyPart ? ` — location: ${selectedBodyPart}` : ''}
-                  </span>
-                </li>
-              )}
-            </ul>
           </motion.div>
         );
 
@@ -709,8 +669,8 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
                     onClick={() => handleComfortCheck(msg.id, true, msg.procedureName ?? '')}
                     className="flex flex-col items-center gap-1 bg-green-100 hover:bg-green-200 border-2 border-green-400 rounded-2xl px-6 py-4 transition-colors"
                   >
-                    <span className="text-4xl select-none">👍</span>
-                    <span className="font-black text-green-700 text-sm">Yes! I get it!</span>
+                    <span className="text-4xl select-none">Yes!</span>
+                    <span className="font-black text-green-700 text-sm">I get it!</span>
                   </motion.button>
                   <motion.button
                     whileHover={{ scale: 1.08 }}
@@ -718,7 +678,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
                     onClick={() => handleComfortCheck(msg.id, false, msg.procedureName ?? '')}
                     className="flex flex-col items-center gap-1 bg-orange-100 hover:bg-orange-200 border-2 border-orange-400 rounded-2xl px-6 py-4 transition-colors"
                   >
-                    <span className="text-4xl select-none">👎</span>
+                    <span className="text-4xl select-none">Hmm</span>
                     <span className="font-black text-orange-700 text-sm">I don't get it</span>
                   </motion.button>
                 </div>
@@ -766,8 +726,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
             animate={{ opacity: 1, scale: 1 }}
             className="w-full"
           >
-            <div className="bg-gradient-to-br from-green-50 to-teal-50 border-3 border-green-300 rounded-3xl p-5 flex flex-col items-center gap-4">
-              {/* Big reassurance badge */}
+            <div className="bg-gradient-to-br from-green-50 to-teal-50 border-2 border-green-300 rounded-3xl p-5 flex flex-col items-center gap-4">
               <div className="flex gap-3 w-full justify-center">
                 <div className="bg-green-500 rounded-2xl px-5 py-2 shadow-md">
                   <p className="text-white font-black text-xl tracking-widest uppercase">YOU ARE SAFE</p>
@@ -777,7 +736,6 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
                 </div>
               </div>
 
-              {/* Cartoon image */}
               {msg.imageUrl ? (
                 <img
                   src={msg.imageUrl}
@@ -786,18 +744,17 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
                 />
               ) : (
                 <div className="w-56 h-56 rounded-2xl bg-green-100 border-4 border-green-300 flex items-center justify-center">
-                  <p className="text-green-600 font-black text-5xl">📸</p>
+                  <p className="text-green-600 font-black text-5xl text-center">Safe!</p>
                 </div>
               )}
 
-              {/* Procedure name label */}
               <div className="bg-white/80 rounded-2xl px-4 py-2 border border-green-200 text-center">
                 <p className="text-green-800 font-black text-base">
                   This is a{' '}
                   <span className="text-green-600 uppercase tracking-wide">{msg.procedureName}</span>
                 </p>
                 <p className="text-green-700 font-semibold text-sm mt-1">
-                  It does not hurt much. The doctor uses it to help you feel better! 💪
+                  It does not hurt much. The doctor uses it to help you feel better!
                 </p>
               </div>
             </div>
@@ -810,130 +767,246 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
   };
 
   return (
-    <div className="h-screen bg-kids-app font-sans flex flex-col overflow-hidden">
+    <div className="h-screen bg-white font-sans flex flex-col overflow-hidden">
       {/* Header */}
-      <header className="flex-shrink-0 pt-4 pb-3 px-4 flex items-center justify-between max-w-3xl mx-auto w-full z-10">
-        <button
-          onClick={onChangeBuddy}
-          className="flex items-center gap-1 text-purple-600 font-bold hover:text-purple-800 bg-white/60 hover:bg-white/80 px-3 py-2 rounded-full transition-colors text-sm"
-        >
-          <ChevronLeft className="w-4 h-4" />
-          Change buddy
-        </button>
-        <h1 className="text-2xl font-black text-purple-800 tracking-tight flex items-center gap-2">
-          <Heart className="text-pink-500 fill-pink-500 w-6 h-6" />
-          MediKid
-        </h1>
-        <div className="flex items-center gap-2">
-          {conversationHistory.length > 0 && !isThinking && !isSummary && (
+      <header className="flex-shrink-0 pt-3 pb-2 px-4 border-b border-gray-100 z-10">
+        <div className="flex items-center justify-between max-w-3xl mx-auto w-full">
+          <button
+            onClick={onChangeBuddy}
+            data-testid="button-change-buddy"
+            className="flex items-center gap-1 text-purple-600 font-bold hover:text-purple-800 bg-purple-50 hover:bg-purple-100 px-3 py-1.5 rounded-full transition-colors text-sm border border-purple-200"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            Change buddy
+          </button>
+
+          <h1 className="text-xl font-black text-purple-800 tracking-tight">
+            Care2Explain
+          </h1>
+
+          <div className="flex items-center gap-2">
             <button
-              onClick={handleEndSession}
-              data-testid="button-end-session"
-              className="flex items-center gap-1 text-blue-600 font-bold bg-white/70 hover:bg-white px-2.5 py-1.5 rounded-full text-xs transition-colors border border-blue-200"
+              onClick={() => setShowCaregiverModal(true)}
+              data-testid="button-caregiver-settings"
+              title="Caregiver settings"
+              className={`flex items-center gap-1 font-bold bg-white hover:bg-amber-50 px-2.5 py-1.5 rounded-full text-xs transition-colors border ${caregiverSaved ? 'text-amber-600 border-amber-300' : 'text-gray-500 border-gray-200'}`}
             >
-              <ClipboardList className="w-3.5 h-3.5" /> Get notes
+              <Bell className="w-3.5 h-3.5" />
+              {caregiverSaved ? 'Caregiver' : 'Add caregiver'}
             </button>
-          )}
-          <button
-            onClick={onHistory}
-            className="flex items-center gap-1 text-purple-600 font-bold bg-white/70 hover:bg-white px-2.5 py-1.5 rounded-full text-xs transition-colors border border-purple-200"
-          >
-            History
-          </button>
-          <button
-            onClick={() => setShowCaregiverModal(true)}
-            data-testid="button-caregiver-settings"
-            title="Caregiver settings"
-            className={`flex items-center gap-1 font-bold bg-white/70 hover:bg-white px-2.5 py-1.5 rounded-full text-xs transition-colors border ${caregiverSaved ? 'text-amber-600 border-amber-300' : 'text-gray-500 border-gray-200'}`}
-          >
-            <Bell className="w-3.5 h-3.5" />
-            {caregiverSaved ? 'Caregiver' : 'Add caregiver'}
-          </button>
+          </div>
+        </div>
+
+        {/* View mode toggle */}
+        <div className="flex justify-center mt-2">
+          <div className="flex items-center gap-1 bg-gray-100 rounded-full p-1" data-testid="session-mode-toggle">
+            <button
+              onClick={() => setViewMode('child')}
+              data-testid="button-child-view"
+              className={`px-4 py-1.5 rounded-full text-sm font-black transition-colors ${
+                viewMode === 'child'
+                  ? 'bg-purple-600 text-white shadow-sm'
+                  : 'text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              Child View
+            </button>
+            <button
+              onClick={() => setViewMode('caregiver')}
+              data-testid="button-caregiver-view"
+              className={`px-4 py-1.5 rounded-full text-sm font-black transition-colors ${
+                viewMode === 'caregiver'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              Caregiver / Clinician
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Chat scroll area */}
-      <div className="flex-1 overflow-y-auto px-4 pb-2 max-w-3xl mx-auto w-full">
-        <div className="flex flex-col gap-3 py-2">
-          {chatMessages.map(msg => renderMessage(msg))}
+      {/* Main content area */}
+      {viewMode === 'child' ? (
+        <>
+          {/* Child chat scroll area */}
+          <div className="flex-1 overflow-y-auto px-4 pb-2 max-w-3xl mx-auto w-full">
+            <div className="flex flex-col gap-3 py-3">
+              {childVisibleMessages.map(msg => renderMessage(msg))}
 
-          {/* Inline pain scale */}
-          <AnimatePresence>
-            {painFlowStep === 'pain-scale' && (
-              <motion.div
-                key="pain-scale-inline"
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                className="w-full"
-              >
-                <PainScale onSelect={handlePainScaleSelect} />
-              </motion.div>
-            )}
-          </AnimatePresence>
+              {/* Inline pain scale */}
+              <AnimatePresence>
+                {painFlowStep === 'pain-scale' && (
+                  <motion.div
+                    key="pain-scale-inline"
+                    initial={{ opacity: 0, y: 16 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    className="w-full"
+                  >
+                    <PainScale onSelect={handlePainScaleSelect} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-          {/* Inline body map */}
-          <AnimatePresence>
-            {painFlowStep === 'body-map' && (
-              <motion.div
-                key="body-map-inline"
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                className="w-full flex justify-center"
-              >
-                <BodyMap onSelect={handleBodyPartSelect} />
-              </motion.div>
-            )}
-          </AnimatePresence>
+              {/* Inline body map */}
+              <AnimatePresence>
+                {painFlowStep === 'body-map' && (
+                  <motion.div
+                    key="body-map-inline"
+                    initial={{ opacity: 0, y: 16 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    className="w-full flex justify-center"
+                  >
+                    <BodyMap onSelect={handleBodyPartSelect} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-          {/* Thinking indicator */}
-          {isThinking && (
-            <motion.div
-              initial={{ opacity: 0, x: -10 }}
-              animate={{ opacity: 1, x: 0 }}
-              className="flex items-center gap-2"
-            >
-              <img
-                src={`${import.meta.env.BASE_URL}${character.image}`}
-                alt={character.name}
-                className="w-10 h-10 object-contain flex-shrink-0 rounded-full bg-purple-100 p-1"
-              />
-              <div className="bg-white border-2 border-purple-200 rounded-3xl rounded-tl-md px-4 py-3 shadow-sm">
-                <div className="flex gap-1.5 items-center h-5">
-                  {[0, 1, 2].map(i => (
-                    <motion.span
-                      key={i}
-                      animate={{ y: [0, -6, 0] }}
-                      transition={{ repeat: Infinity, duration: 0.8, delay: i * 0.15 }}
-                      className="w-2.5 h-2.5 bg-purple-400 rounded-full block"
-                    />
-                  ))}
+              {/* Thinking indicator */}
+              {isThinking && (
+                <motion.div
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  className="flex items-center gap-2"
+                >
+                  <img
+                    src={`${import.meta.env.BASE_URL}${character.image}`}
+                    alt={character.name}
+                    className="w-10 h-10 object-contain flex-shrink-0 rounded-full bg-purple-100 p-1"
+                  />
+                  <div className="bg-white border-2 border-purple-200 rounded-3xl rounded-tl-md px-4 py-3 shadow-sm">
+                    <div className="flex gap-1.5 items-center h-5">
+                      {[0, 1, 2].map(i => (
+                        <motion.span
+                          key={i}
+                          animate={{ y: [0, -6, 0] }}
+                          transition={{ repeat: Infinity, duration: 0.8, delay: i * 0.15 }}
+                          className="w-2.5 h-2.5 bg-purple-400 rounded-full block"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* Interim transcript bubble */}
+              {isListening && interimTranscript && (
+                <div className="flex justify-end">
+                  <div className="bg-purple-300/60 rounded-3xl rounded-tr-md px-4 py-3 max-w-[80%]">
+                    <p className="text-purple-900 font-semibold text-base italic opacity-80">{interimTranscript}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Speech error */}
+              {speechError && (
+                <div className="flex items-center gap-2 bg-red-50 border-2 border-red-300 rounded-2xl p-3">
+                  <AlertTriangle className="w-5 h-5 text-red-500" />
+                  <p className="text-red-700 font-bold text-sm">{speechError}</p>
+                </div>
+              )}
+
+              <div ref={chatEndRef} />
+            </div>
+          </div>
+
+          {/* Child view bottom bar */}
+          <div className="flex-shrink-0 bg-white border-t border-gray-100 px-4 py-3 max-w-3xl mx-auto w-full">
+            {isSummary ? (
+              <div className="flex justify-center">
+                <ActionButton variant="primary" size="xl" onClick={handleNewSession} data-testid="button-new-session">
+                  <RefreshCw className="w-6 h-6" /> Start new session
+                </ActionButton>
+              </div>
+            ) : showCaregiverInput ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-blue-600 mb-1">
+                  <UserCheck className="w-3.5 h-3.5" />
+                  Caregiver typing on behalf of child
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Type what the child wants to say..."
+                    value={caregiverInputText}
+                    onChange={e => setCaregiverInputText(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') handleCaregiverSubmit(); }}
+                    data-testid="input-caregiver-message"
+                    className="flex-1 border-2 border-blue-300 rounded-2xl px-4 py-2.5 text-sm font-semibold text-gray-800 focus:border-blue-500 focus:outline-none transition-colors"
+                    autoFocus
+                  />
+                  <button
+                    onClick={handleCaregiverSubmit}
+                    disabled={!caregiverInputText.trim() || isThinking}
+                    data-testid="button-caregiver-send"
+                    className="bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-full p-2.5 transition-colors flex-shrink-0"
+                  >
+                    <Send className="w-5 h-5" />
+                  </button>
+                  <button
+                    onClick={() => { setShowCaregiverInput(false); setCaregiverInputText(''); }}
+                    data-testid="button-cancel-caregiver-input"
+                    className="bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full p-2.5 transition-colors flex-shrink-0"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
               </div>
-            </motion.div>
-          )}
-
-          {/* Interim transcript bubble */}
-          {isListening && interimTranscript && (
-            <div className="flex justify-end">
-              <div className="bg-purple-300/60 rounded-3xl rounded-tr-md px-4 py-3 max-w-[80%]">
-                <p className="text-purple-900 font-semibold text-base italic opacity-80">{interimTranscript}</p>
+            ) : (
+              <div className="flex items-center gap-2">
+                <ActionButton
+                  variant={isListening ? 'danger' : 'primary'}
+                  size="xl"
+                  onClick={handleListenClick}
+                  disabled={isThinking}
+                  data-testid="button-listen"
+                  className="flex-1"
+                >
+                  {isListening ? (
+                    <><MicOff className="w-6 h-6" /> Stop Listening</>
+                  ) : (
+                    <><Mic className="w-6 h-6" /> <Sparkles className="w-4 h-4" /> Talk to {character.name}</>
+                  )}
+                </ActionButton>
+                <button
+                  onClick={() => setShowCaregiverInput(true)}
+                  data-testid="button-toggle-caregiver-input"
+                  title="Caregiver input"
+                  className="flex-shrink-0 bg-blue-50 hover:bg-blue-100 border-2 border-blue-300 text-blue-600 rounded-2xl p-3 transition-colors"
+                >
+                  <UserCheck className="w-5 h-5" />
+                </button>
+                {conversationHistory.length > 0 && !isThinking && (
+                  <button
+                    onClick={handleEndSession}
+                    data-testid="button-end-session"
+                    className="flex-shrink-0 flex items-center gap-1 text-gray-500 font-bold bg-gray-100 hover:bg-gray-200 px-3 py-3 rounded-2xl text-xs transition-colors"
+                  >
+                    <ClipboardList className="w-4 h-4" />
+                  </button>
+                )}
               </div>
-            </div>
-          )}
-
-          {/* Speech error */}
-          {speechError && (
-            <div className="flex items-center gap-2 bg-red-50 border-2 border-red-300 rounded-2xl p-3">
-              <AlertTriangle className="w-5 h-5 text-red-500" />
-              <p className="text-red-700 font-bold text-sm">{speechError}</p>
-            </div>
-          )}
-
-          <div ref={chatEndRef} />
+            )}
+          </div>
+        </>
+      ) : (
+        /* Caregiver / Clinician view */
+        <div className="flex-1 overflow-hidden max-w-3xl mx-auto w-full">
+          <CaregiverPanel
+            chatMessages={chatMessages}
+            sessionNotes={sessionNotes}
+            location={location}
+            character={character}
+            sessionStartTime={sessionStartTime}
+            sessionFlags={sessionFlags}
+            caregiverForm={caregiverForm}
+            caregiverSaved={caregiverSaved}
+            onOpenCaregiverSettings={() => setShowCaregiverModal(true)}
+          />
         </div>
-      </div>
+      )}
 
       {/* Caregiver settings modal */}
       <AnimatePresence>
@@ -958,7 +1031,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
                   </div>
                   <div>
                     <h2 className="font-black text-gray-900 text-lg leading-tight">Caregiver alert</h2>
-                    <p className="text-gray-500 text-xs">Notified if child is in high pain</p>
+                    <p className="text-gray-500 text-xs">Notified if child reports high pain or safeguarding concern</p>
                   </div>
                 </div>
                 <button
@@ -1021,34 +1094,6 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Bottom input bar */}
-      <div className="flex-shrink-0 bg-white/80 backdrop-blur-sm border-t-2 border-purple-100 px-4 py-3 max-w-3xl mx-auto w-full">
-        {isSummary ? (
-          <div className="flex justify-center">
-            <ActionButton variant="primary" size="xl" onClick={handleNewSession} data-testid="button-new-session">
-              <RefreshCw className="w-6 h-6" /> Start new session
-            </ActionButton>
-          </div>
-        ) : (
-          <div className="flex items-center gap-3">
-            <ActionButton
-              variant={isListening ? 'danger' : 'primary'}
-              size="xl"
-              onClick={handleListenClick}
-              disabled={isThinking}
-              data-testid="button-listen"
-              className="flex-1"
-            >
-              {isListening ? (
-                <><MicOff className="w-6 h-6" /> Stop Listening</>
-              ) : (
-                <><Mic className="w-6 h-6" /> <Sparkles className="w-4 h-4" /> Talk to {character.name}</>
-              )}
-            </ActionButton>
-          </div>
-        )}
-      </div>
     </div>
   );
 }
