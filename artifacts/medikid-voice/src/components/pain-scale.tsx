@@ -6,20 +6,20 @@ interface PainScaleProps {
 
 export function PainScale({ onSelect }: PainScaleProps) {
   const painLevels = [
-    { level: 0,  text: "No ouchie",   face: "😄", sub: "I feel fine!",         color: "border-green-400  text-green-700  hover:bg-green-50"  },
-    { level: 2,  text: "Tiny bit",    face: "🙂", sub: "Just a little bit",    color: "border-lime-400   text-lime-700   hover:bg-lime-50"   },
-    { level: 4,  text: "A little",    face: "😐", sub: "It bothers me some",   color: "border-yellow-400 text-yellow-700 hover:bg-yellow-50" },
-    { level: 6,  text: "More hurt",   face: "☹️", sub: "It hurts a fair bit",  color: "border-orange-400 text-orange-700 hover:bg-orange-50" },
-    { level: 8,  text: "Big hurt",    face: "😫", sub: "It hurts a whole lot", color: "border-red-400    text-red-700    hover:bg-red-50"    },
-    { level: 10, text: "Worst hurt",  face: "😭", sub: "Super bad ouchie",     color: "border-rose-500   text-rose-800   hover:bg-rose-50"   },
+    { level: 0,  text: "Good",   face: "😄", bg: "bg-green-500",  activeBg: "active:bg-green-600"  },
+    { level: 2,  text: "A little", face: "🙂", bg: "bg-lime-500",   activeBg: "active:bg-lime-600"   },
+    { level: 4,  text: "Some",   face: "😐", bg: "bg-yellow-500", activeBg: "active:bg-yellow-600" },
+    { level: 6,  text: "More",   face: "☹️", bg: "bg-orange-500", activeBg: "active:bg-orange-600" },
+    { level: 8,  text: "Big",    face: "😫", bg: "bg-red-500",    activeBg: "active:bg-red-600"    },
+    { level: 10, text: "Worst",  face: "😭", bg: "bg-rose-600",   activeBg: "active:bg-rose-700"   },
   ];
 
   const container = {
     hidden: { opacity: 0 },
-    show:   { opacity: 1, transition: { staggerChildren: 0.08 } },
+    show:   { opacity: 1, transition: { staggerChildren: 0.07 } },
   };
   const item = {
-    hidden: { opacity: 0, y: 20 },
+    hidden: { opacity: 0, y: 18 },
     show:   { opacity: 1, y: 0 },
   };
 
@@ -38,16 +38,14 @@ export function PainScale({ onSelect }: PainScaleProps) {
           data-testid={`button-pain-${p.level}`}
           className={`
             flex flex-col items-center justify-center p-4 rounded-3xl
-            border-b-[6px] border-x-2 border-t-2 bg-white
-            active:border-b-2 active:translate-y-[4px]
+            ${p.bg} ${p.activeBg}
+            active:scale-95
             transition-all duration-100 focus:outline-none
-            shadow-sm hover:shadow-md
-            ${p.color}
+            shadow-md
           `}
         >
-          <span className="text-5xl mb-1 drop-shadow-sm">{p.face}</span>
-          <span className="font-black text-base text-center">{p.text}</span>
-          <span className="text-xs font-semibold text-center opacity-70 mt-0.5">{p.sub}</span>
+          <span className="text-5xl mb-1.5 drop-shadow-sm">{p.face}</span>
+          <span className="font-black text-lg text-white text-center drop-shadow-sm">{p.text}</span>
         </motion.button>
       ))}
     </motion.div>

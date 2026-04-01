@@ -245,30 +245,50 @@ function useDrillDownDef(part: DrillTarget): DrillDownDef {
       ],
     },
 
-    // ─── CHEST / TUMMY ─────────────────────────
+    // ─── CHEST / TUMMY — full body context, zoomed into torso ─────
     chest: {
       title: 'Where on your chest or tummy?',
-      viewBox: '0 0 240 300',
-      svgW: 210, svgH: 265,
+      viewBox: '22 88 176 258',
+      svgW: 196, svgH: 287,
       art: (
         <>
-          <rect x="20" y="10" width="200" height="280" rx="38"
-            fill={C.body} stroke={C.bodyStroke} strokeWidth="3" />
-          {/* Simple shirt buttons */}
-          <circle cx="120" cy="80"  r="6" fill={C.bodyStroke} opacity="0.4" />
-          <circle cx="120" cy="108" r="6" fill={C.bodyStroke} opacity="0.4" />
-          {/* Dividers */}
-          <line x1="120" y1="14"  x2="120" y2="148" stroke="white" strokeWidth="1.5" strokeDasharray="6 5" opacity="0.5" />
-          <line x1="24"  y1="148" x2="216" y2="148" stroke="white" strokeWidth="2"   strokeDasharray="6 5" opacity="0.5" />
+          {/* Full body figure — same shapes as MainBody */}
+          {/* Head */}
+          <circle cx="110" cy="58" r="46" fill={C.head} stroke={C.headStroke} strokeWidth="3" />
+          <circle cx="94"  cy="52" r="7" fill={C.eye} />
+          <circle cx="126" cy="52" r="7" fill={C.eye} />
+          <circle cx="97"  cy="49" r="2.5" fill="white" />
+          <circle cx="129" cy="49" r="2.5" fill="white" />
+          <ellipse cx="80"  cy="66" rx="11" ry="8" fill={C.cheek} />
+          <ellipse cx="140" cy="66" rx="11" ry="8" fill={C.cheek} />
+          <path d="M 92,72 Q 110,88 128,72" stroke={C.smile} strokeWidth="3.5" fill="none" strokeLinecap="round" />
+          {/* Neck */}
+          <rect x="100" y="103" width="20" height="18" rx="7" fill={C.head} stroke={C.headStroke} strokeWidth="2" />
+          {/* Torso */}
+          <rect x="62" y="120" width="96" height="112" rx="22" fill={C.body} stroke={C.bodyStroke} strokeWidth="3" />
+          <circle cx="110" cy="150" r="4" fill={C.bodyStroke} opacity="0.5" />
+          <circle cx="110" cy="168" r="4" fill={C.bodyStroke} opacity="0.5" />
+          {/* Left arm */}
+          <rect x="32" y="122" width="30" height="96" rx="15" fill={C.arm} stroke={C.armStroke} strokeWidth="3" />
+          <circle cx="47" cy="230" r="18" fill={C.hand} stroke={C.handStroke} strokeWidth="2.5" />
+          {/* Right arm */}
+          <rect x="158" y="122" width="30" height="96" rx="15" fill={C.arm} stroke={C.armStroke} strokeWidth="3" />
+          <circle cx="173" cy="230" r="18" fill={C.hand} stroke={C.handStroke} strokeWidth="2.5" />
+          {/* Hips connector */}
+          <rect x="66" y="228" width="88" height="24" rx="10" fill={C.leg} stroke={C.legStroke} strokeWidth="2.5" />
+          {/* Left leg (partial) */}
+          <rect x="66" y="246" width="38" height="60" rx="16" fill={C.leg} stroke={C.legStroke} strokeWidth="3" />
+          {/* Right leg (partial) */}
+          <rect x="116" y="246" width="38" height="60" rx="16" fill={C.leg} stroke={C.legStroke} strokeWidth="3" />
         </>
       ),
       zones: [
-        { id: 'Left Chest',    label: 'Left Chest',   shape: 'rect',    x: 22,  y: 12, w: 96,  h: 132, rx: 28 },
-        { id: 'Right Chest',   label: 'Right Chest',  shape: 'rect',    x: 122, y: 12, w: 96,  h: 132, rx: 28 },
-        { id: 'Upper Tummy',   label: 'Upper Tummy',  shape: 'rect',    x: 26,  y: 148, w: 188, h: 70, rx: 18 },
-        { id: 'Lower Tummy',   label: 'Lower Tummy',  shape: 'rect',    x: 26,  y: 220, w: 188, h: 66, rx: 28 },
-        { id: 'Left Side',     label: 'Left Side',    shape: 'ellipse', cx: 30, cy: 150, rx2: 24, ry: 88 },
-        { id: 'Right Side',    label: 'Right Side',   shape: 'ellipse', cx: 210, cy: 150, rx2: 24, ry: 88 },
+        { id: 'Left Chest',   label: 'Left Chest',   shape: 'rect', x: 63,  y: 121, w: 47, h: 56,  rx: 16 },
+        { id: 'Right Chest',  label: 'Right Chest',  shape: 'rect', x: 110, y: 121, w: 47, h: 56,  rx: 16 },
+        { id: 'Upper Tummy',  label: 'Upper Tummy',  shape: 'rect', x: 63,  y: 177, w: 94, h: 32,  rx: 12 },
+        { id: 'Lower Tummy',  label: 'Lower Tummy',  shape: 'rect', x: 63,  y: 209, w: 94, h: 23,  rx: 12 },
+        { id: 'Left Side',    label: 'Left Side',    shape: 'rect', x: 32,  y: 122, w: 31, h: 106, rx: 14 },
+        { id: 'Right Side',   label: 'Right Side',   shape: 'rect', x: 157, y: 122, w: 31, h: 106, rx: 14 },
       ],
     },
 

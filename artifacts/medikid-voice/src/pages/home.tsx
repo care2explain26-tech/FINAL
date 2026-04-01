@@ -104,6 +104,9 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
   const [copied, setCopied] = useState(false);
   const [conversationHistory, setConversationHistory] = useState<ConversationMessage[]>([]);
   const [isSummary, setIsSummary] = useState(false);
+  const [sessionEnded, setSessionEnded] = useState(false);
+  const [sessionEndTime, setSessionEndTime] = useState<Date | null>(null);
+  const [showEndConfirm, setShowEndConfirm] = useState(false);
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [sessionFlags, setSessionFlags] = useState({ isHighPain: false, isSafeguarding: false });
 
@@ -409,12 +412,25 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     }
   }, [BASE, character.name, speakText, generateImage, conversationHistory, addMsg, painFlowStep]);
 
-  // ---- End session / summary ----
+  // ---- End session — stop timer, save, no AI call ----
   const handleEndSession = useCallback(async () => {
-    if (conversationHistory.length === 0) return;
-    setIsThinking(true);
+    const endTime = new Date();
+    setSessionEndTime(endTime);
+    setSessionEnded(true);
     setIsSummary(true);
+    setShowEndConfirm(false);
 
+    const farewell = `Great job today! The grown-ups know how you're feeling. You did amazing!`;
+    addMsg({ type: 'bot', text: farewell });
+    speakText(farewell);
+
+    const durationSeconds = Math.round((endTime.getTime() - sessionStartTime.getTime()) / 1000);
+    updateSession({ end: true, ...sessionFlags, durationSeconds });
+  }, [addMsg, speakText, updateSession, sessionFlags, sessionStartTime]);
+
+  // ---- On-demand summary generation (for caregiver panel) ----
+  const generateSummary = useCallback(async (): Promise<string | null> => {
+    if (conversationHistory.length === 0) return null;
     try {
       const res = await fetch(`${BASE}/api/medikid/translate`, {
         method: 'POST',
@@ -426,22 +442,14 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
           summarize: true,
         }),
       });
-      if (!res.ok) throw new Error('Summary failed');
+      if (!res.ok) return null;
       const data: AIResponse = await res.json();
-      setIsThinking(false);
-      addMsg({ type: 'bot', text: data.short_answer });
       if (data.extra_help) addMsg({ type: 'doctor-notes', notes: data.extra_help });
-      updateSession({
-        chatSummary: data.extra_help || '',
-        ...sessionFlags,
-        end: true,
-      });
-      await speakText(data.short_answer);
+      return data.extra_help || data.short_answer || null;
     } catch {
-      setIsThinking(false);
-      addMsg({ type: 'bot', text: "Sorry, I couldn't summarise right now." });
+      return null;
     }
-  }, [BASE, character.name, conversationHistory, addMsg, speakText]);
+  }, [BASE, character.name, conversationHistory, addMsg]);
 
   // Wire speech recognition
   useSpeechEffect(finalTranscript, handleTranscript, setFinalTranscript);
@@ -472,6 +480,9 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     setSelectedBodyPart(null);
     setConversationHistory([]);
     setIsSummary(false);
+    setSessionEnded(false);
+    setSessionEndTime(null);
+    setShowEndConfirm(false);
     setCopied(false);
     setSessionId(null);
     setSessionFlags({ isHighPain: false, isSafeguarding: false });
@@ -980,11 +991,11 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
                 </button>
                 {conversationHistory.length > 0 && !isThinking && (
                   <button
-                    onClick={handleEndSession}
+                    onClick={() => setShowEndConfirm(true)}
                     data-testid="button-end-session"
-                    className="flex-shrink-0 flex items-center gap-1 text-gray-500 font-bold bg-gray-100 hover:bg-gray-200 px-3 py-3 rounded-2xl text-xs transition-colors"
+                    className="flex-shrink-0 flex items-center gap-1.5 text-white font-black bg-red-500 hover:bg-red-600 active:bg-red-700 px-3 py-3 rounded-2xl text-xs transition-colors"
                   >
-                    <ClipboardList className="w-4 h-4" />
+                    <ClipboardList className="w-4 h-4" /> End
                   </button>
                 )}
               </div>
@@ -1000,13 +1011,57 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
             location={location}
             character={character}
             sessionStartTime={sessionStartTime}
+            sessionEndTime={sessionEndTime}
+            sessionEnded={sessionEnded}
             sessionFlags={sessionFlags}
             caregiverForm={caregiverForm}
             caregiverSaved={caregiverSaved}
             onOpenCaregiverSettings={() => setShowCaregiverModal(true)}
+            onGenerateSummary={generateSummary}
           />
         </div>
       )}
+
+      {/* End session confirmation dialog */}
+      <AnimatePresence>
+        {showEndConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+            onClick={(e) => { if (e.target === e.currentTarget) setShowEndConfirm(false); }}
+          >
+            <motion.div
+              initial={{ scale: 0.92, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.92, y: 20 }}
+              className="bg-white rounded-3xl shadow-2xl p-6 w-full max-w-sm"
+            >
+              <h2 className="font-black text-gray-900 text-xl mb-2">End session?</h2>
+              <p className="text-gray-600 font-semibold text-sm mb-5">
+                The session will be saved and the timer will stop. You can generate a summary from the Caregiver / Clinician view afterwards.
+              </p>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setShowEndConfirm(false)}
+                  data-testid="button-cancel-end-session"
+                  className="flex-1 py-3 rounded-2xl bg-gray-100 hover:bg-gray-200 font-black text-gray-700 text-sm transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleEndSession}
+                  data-testid="button-confirm-end-session"
+                  className="flex-1 py-3 rounded-2xl bg-red-500 hover:bg-red-600 font-black text-white text-sm transition-colors"
+                >
+                  End session
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Caregiver settings modal */}
       <AnimatePresence>
@@ -1100,12 +1155,12 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
 
 // ---- Helpers ----
 const painLabels: Record<number, string> = {
-  0: "No ouchie",
-  2: "Tiny bit",
-  4: "A little",
-  6: "More hurt",
-  8: "Big hurt",
-  10: "Worst hurt",
+  0: "Good",
+  2: "A little",
+  4: "Some",
+  6: "More",
+  8: "Big",
+  10: "Worst",
 };
 
 function useSpeechEffect(

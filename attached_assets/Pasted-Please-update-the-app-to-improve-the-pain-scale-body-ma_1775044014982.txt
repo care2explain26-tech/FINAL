@@ -1,0 +1,91 @@
+Please update the app to improve the pain scale, body map, session handling, summary generation, and overall speed, while preserving the current conversation flow, buddy system, history, and caregiver features.
+
+Main goals:
+- Make the pain scale simpler and easier for children to understand
+- Make the body map keep body context instead of isolating selected areas
+- Improve comprehension for children with communication or cognitive difficulties
+- Stop generating summaries continuously during the conversation
+- Record transcript and session data live instead
+- Generate caregiver/clinician summaries only when needed
+- Fix session ending so the timer actually stops and the final session is saved properly
+- Improve app responsiveness by reducing unnecessary AI/background work
+
+1. Pain scale updates
+- Replace the current pain labels with simpler, clearer words:
+  - “No ouchie” -> “Good”
+  - “Tiny bit” -> “A little”
+  - “A little” -> “Some”
+  - “More hurt” -> “More”
+  - “Big hurt” -> “Big”
+  - “Worst hurt” -> “Worst”
+- Remove or simplify any smaller subtitle text under each option if it adds unnecessary complexity.
+- Make each pain option a solid filled colour instead of a white card with a coloured border/outline.
+- Keep the existing colour progression from low pain to high pain if possible.
+- Change the text on each pain button to white for readability.
+- Keep the emoji/faces large and easy to see.
+- Preserve the existing pain selection logic and event handling.
+
+2. Body map updates
+- When a user taps a body part, do not isolate that body part by removing the rest of the body.
+- Instead, keep the full body visible and zoom in while preserving surrounding body context.
+- The selected body part should be clearly highlighted, but arms, legs, neck, torso, and nearby body areas should remain visible.
+- This is especially important for chest and tummy selections. The current isolated chest/tummy view is too abstract and may be hard to understand because it removes the rest of the body.
+- Replace the isolated chest/tummy view with a contextual zoomed-in view that still shows where the chest/tummy sits on the body.
+- When chest or tummy is selected, show a zoomed-in torso or upper-body view with shoulders, neck, arm bases, and waist still visible.
+- Keep the “tap the exact spot” idea, but present it with body context.
+- If there are body-region buttons like “Left Chest”, “Right Chest”, “Upper Tummy”, etc., keep them, but present them within a more contextual visual instead of a floating isolated torso block.
+- Make selected body areas visually obvious through highlighting, shading, or glow, not by removing surrounding anatomy.
+- Preserve the current tap-to-select interaction and exact-spot refinement logic.
+- Do not break the downstream flow after pain/body-part selection.
+
+3. Summary behaviour
+- Do not generate AI summaries continuously during the conversation.
+- Instead, automatically record and save the full transcript and structured session data as the conversation progresses.
+- Structured session data should include:
+  - location
+  - selected buddy
+  - session start time
+  - session duration
+  - pain score
+  - selected body part
+  - warning flags such as high pain or safeguarding
+- Generate the caregiver/clinician summary only when needed:
+  - when the caregiver/clinician opens their tab, or
+  - when they explicitly request a summary there
+- Cache the generated summary so it does not regenerate unnecessarily.
+- If a new message is added after a summary was generated, mark the summary as stale and regenerate only when needed again.
+
+4. End session behaviour
+- Fix the session timer so it actually stops when the session ends.
+- Make the end session button red and visually distinct.
+- Add a confirmation dialog before ending the session.
+- When the session is ended:
+  - stop the timer
+  - save the transcript and final session state
+  - save the final metadata to history
+  - allow final summary generation later from the saved transcript if needed
+
+5. Speed optimisation
+- Optimise the chat flow for faster child-facing responses.
+- Reduce unnecessary AI calls and background work during the conversation.
+- Prioritise the child-facing response over non-essential background processing.
+- Reuse existing session state and transcript data instead of duplicating work.
+- If there are multiple chained AI calls, reduce or defer them where possible.
+- Keep the app responsive even if clinician-side summary generation happens later.
+
+6. Implementation guidance
+- Inspect the existing pain scale, body map, session, and summary logic first.
+- Reuse the current architecture and interaction logic where possible.
+- Refactor only what is needed to improve comprehension, session reliability, and speed.
+- Keep the design child-friendly, but prioritise concrete and easy-to-understand wording over playful ambiguity.
+
+After making the changes, give me a short summary of:
+- which pain labels were changed
+- how the pain buttons were restyled
+- how the body zoom now works
+- how the chest/tummy view was changed to preserve body context
+- how transcript recording works
+- when summaries are generated
+- how summary caching/stale detection works
+- where the timer is stopped
+- what was changed for speed optimisation

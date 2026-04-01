@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
   ClipboardList, AlertTriangle, ShieldAlert, Copy, Check,
-  MapPin, User, Clock, Flag,
+  MapPin, User, Clock, Flag, Sparkles, RefreshCw,
 } from 'lucide-react';
 import type { Character } from '@/lib/characters';
 
@@ -29,20 +29,32 @@ interface CaregiverPanelProps {
   location: string;
   character: Character;
   sessionStartTime: Date;
+  sessionEndTime?: Date | null;
+  sessionEnded?: boolean;
   sessionFlags: { isHighPain: boolean; isSafeguarding: boolean };
   caregiverForm: CaregiverForm;
   caregiverSaved: boolean;
   onOpenCaregiverSettings: () => void;
+  onGenerateSummary: () => Promise<string | null>;
 }
 
-function useElapsedTime(startTime: Date) {
-  const [elapsed, setElapsed] = useState(0);
+function useElapsedTime(startTime: Date, endTime?: Date | null) {
+  const [elapsed, setElapsed] = useState(
+    endTime ? Math.floor((endTime.getTime() - startTime.getTime()) / 1000) : 0
+  );
+
   useEffect(() => {
+    if (endTime) {
+      setElapsed(Math.floor((endTime.getTime() - startTime.getTime()) / 1000));
+      return;
+    }
+    setElapsed(Math.floor((Date.now() - startTime.getTime()) / 1000));
     const interval = setInterval(() => {
       setElapsed(Math.floor((Date.now() - startTime.getTime()) / 1000));
     }, 1000);
     return () => clearInterval(interval);
-  }, [startTime]);
+  }, [startTime, endTime]);
+
   return elapsed;
 }
 
@@ -109,13 +121,43 @@ export function CaregiverPanel({
   location,
   character,
   sessionStartTime,
+  sessionEndTime,
+  sessionEnded,
   sessionFlags,
   caregiverForm,
   caregiverSaved,
   onOpenCaregiverSettings,
+  onGenerateSummary,
 }: CaregiverPanelProps) {
-  const elapsed = useElapsedTime(sessionStartTime);
+  const elapsed = useElapsedTime(sessionStartTime, sessionEndTime);
   const [copied, setCopied] = useState(false);
+
+  // Summary state — generated on demand with stale detection
+  const [summaryText, setSummaryText] = useState<string | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryStale, setSummaryStale] = useState(false);
+  const prevMsgCountRef = useRef(chatMessages.length);
+
+  useEffect(() => {
+    const current = chatMessages.length;
+    if (summaryText && current > prevMsgCountRef.current) {
+      setSummaryStale(true);
+    }
+    prevMsgCountRef.current = current;
+  }, [chatMessages.length, summaryText]);
+
+  const handleGenerateSummary = async () => {
+    setSummaryLoading(true);
+    setSummaryStale(false);
+    try {
+      const result = await onGenerateSummary();
+      setSummaryText(result ?? 'No summary available.');
+    } catch {
+      setSummaryText('Could not generate summary. Please try again.');
+    } finally {
+      setSummaryLoading(false);
+    }
+  };
 
   const allNotes = sessionNotes.join('\n\n');
 
@@ -136,7 +178,12 @@ export function CaregiverPanel({
 
       {/* Session metadata */}
       <div className="bg-purple-50 border border-purple-200 rounded-2xl p-4">
-        <h2 className="text-xs font-black text-purple-600 uppercase tracking-wide mb-3">Session Info</h2>
+        <div className="flex items-center justify-between mb-3 flex-wrap gap-1">
+          <h2 className="text-xs font-black text-purple-600 uppercase tracking-wide">Session Info</h2>
+          {sessionEnded && (
+            <span className="text-xs font-black text-gray-500 bg-gray-100 rounded-full px-2.5 py-0.5">Session ended</span>
+          )}
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="flex items-center gap-2">
             <MapPin className="w-4 h-4 text-purple-400 flex-shrink-0" />
@@ -257,6 +304,42 @@ export function CaregiverPanel({
               </div>
             ))}
           </div>
+        )}
+      </div>
+
+      {/* AI Summary — generated on demand */}
+      <div className="bg-white border border-gray-200 rounded-2xl p-4">
+        <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-purple-500" />
+            <h2 className="text-xs font-black text-gray-700 uppercase tracking-wide">Session Summary</h2>
+            {summaryStale && (
+              <span className="text-xs font-bold text-amber-600 bg-amber-50 border border-amber-300 rounded-full px-2 py-0.5">
+                Outdated
+              </span>
+            )}
+          </div>
+          <button
+            onClick={handleGenerateSummary}
+            disabled={summaryLoading}
+            data-testid="button-generate-summary"
+            className="flex items-center gap-1.5 text-xs font-bold text-purple-600 hover:text-purple-800 bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-full transition-colors disabled:opacity-50"
+          >
+            {summaryLoading
+              ? <><RefreshCw className="w-3 h-3 animate-spin" /> Generating…</>
+              : summaryText
+                ? <><RefreshCw className="w-3 h-3" /> {summaryStale ? 'Regenerate' : 'Regenerate'}</>
+                : <><Sparkles className="w-3 h-3" /> Generate summary</>
+            }
+          </button>
+        </div>
+
+        {summaryText ? (
+          <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-wrap">{summaryText}</p>
+        ) : (
+          <p className="text-sm text-gray-400 font-medium italic">
+            Generate a summary when you need it — it won't happen automatically.
+          </p>
         )}
       </div>
 
