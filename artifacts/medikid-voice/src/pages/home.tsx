@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Mic, MicOff, Volume2, Sparkles, RefreshCw, Heart,
   ChevronLeft, AlertTriangle, ShieldAlert, ClipboardList, Copy, Check,
+  Bell, Phone, X, BellRing,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -39,6 +40,7 @@ type ChatMessageType =
   | 'safeguarding-alert'
   | 'comfort-check'
   | 'procedure-visual'
+  | 'caregiver-alert'
   | 'thinking';
 
 interface ChatMsg {
@@ -51,6 +53,13 @@ interface ChatMsg {
   imageUrl?: string;
   procedureName?: string;
   answered?: boolean;
+  caregiverName?: string;
+}
+
+interface CaregiverForm {
+  caregiverName: string;
+  caregiverPhone: string;
+  childName: string;
 }
 
 interface HomeProps {
@@ -95,6 +104,14 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [sessionFlags, setSessionFlags] = useState({ isHighPain: false, isSafeguarding: false });
 
+  // ---- Caregiver settings ----
+  const [showCaregiverModal, setShowCaregiverModal] = useState(false);
+  const [caregiverSaved, setCaregiverSaved] = useState(false);
+  const [savingCaregiver, setSavingCaregiver] = useState(false);
+  const [caregiverForm, setCaregiverForm] = useState<CaregiverForm>({
+    caregiverName: '', caregiverPhone: '', childName: '',
+  });
+
   // Create a session record as soon as the chat loads
   useEffect(() => {
     fetch(`${BASE}/api/sessions`, {
@@ -106,6 +123,19 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       .then((s: { id: number }) => setSessionId(s.id))
       .catch(() => {}); // silently fail — session history is non-critical
   }, [BASE, location, character.name]);
+
+  // Load caregiver settings on mount
+  useEffect(() => {
+    fetch(`${BASE}/api/caregiver`)
+      .then(r => r.json())
+      .then((data: { caregiverName: string; caregiverPhone: string; childName: string } | null) => {
+        if (data) {
+          setCaregiverForm({ caregiverName: data.caregiverName, caregiverPhone: data.caregiverPhone, childName: data.childName });
+          setCaregiverSaved(true);
+        }
+      })
+      .catch(() => {});
+  }, [BASE]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -119,8 +149,38 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
-    }).catch(() => {});
+    })
+      .then(r => r.json())
+      .then((data: { caregiverNotification?: { sent: boolean; caregiverName: string; message: string } | null }) => {
+        if (data.caregiverNotification?.sent) {
+          const name = data.caregiverNotification.caregiverName;
+          setChatMessages(prev => [...prev, {
+            id: String(++msgId),
+            type: 'caregiver-alert' as const,
+            caregiverName: name,
+          }]);
+        }
+      })
+      .catch(() => {});
   }, [BASE]);
+
+  const saveCaregiverSettings = useCallback(async () => {
+    if (!caregiverForm.caregiverName.trim() || !caregiverForm.caregiverPhone.trim()) return;
+    setSavingCaregiver(true);
+    try {
+      await fetch(`${BASE}/api/caregiver`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(caregiverForm),
+      });
+      setCaregiverSaved(true);
+      setShowCaregiverModal(false);
+    } catch {
+      // silently fail
+    } finally {
+      setSavingCaregiver(false);
+    }
+  }, [BASE, caregiverForm]);
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -671,6 +731,33 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
           </motion.div>
         );
 
+      case 'caregiver-alert':
+        return (
+          <motion.div
+            key={msg.id}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="w-full"
+          >
+            <div className="bg-amber-50 border-2 border-amber-400 rounded-3xl p-4 flex items-start gap-3">
+              <div className="bg-amber-400 rounded-full p-2 flex-shrink-0 mt-0.5">
+                <BellRing className="w-5 h-5 text-white" />
+              </div>
+              <div>
+                <p className="font-black text-amber-800 text-base">Caregiver notified!</p>
+                <p className="text-amber-700 font-semibold text-sm mt-0.5">
+                  {msg.caregiverName
+                    ? `${msg.caregiverName} has been sent an alert about this session.`
+                    : 'Your caregiver has been sent an alert about this session.'}
+                </p>
+                <p className="text-amber-600 text-xs mt-1">
+                  They will check on you and make sure you get the right help.
+                </p>
+              </div>
+            </div>
+          </motion.div>
+        );
+
       case 'procedure-visual':
         return (
           <motion.div
@@ -752,6 +839,15 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
             className="flex items-center gap-1 text-purple-600 font-bold bg-white/70 hover:bg-white px-2.5 py-1.5 rounded-full text-xs transition-colors border border-purple-200"
           >
             History
+          </button>
+          <button
+            onClick={() => setShowCaregiverModal(true)}
+            data-testid="button-caregiver-settings"
+            title="Caregiver settings"
+            className={`flex items-center gap-1 font-bold bg-white/70 hover:bg-white px-2.5 py-1.5 rounded-full text-xs transition-colors border ${caregiverSaved ? 'text-amber-600 border-amber-300' : 'text-gray-500 border-gray-200'}`}
+          >
+            <Bell className="w-3.5 h-3.5" />
+            {caregiverSaved ? 'Caregiver' : 'Add caregiver'}
           </button>
         </div>
       </header>
@@ -838,6 +934,93 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
           <div ref={chatEndRef} />
         </div>
       </div>
+
+      {/* Caregiver settings modal */}
+      <AnimatePresence>
+        {showCaregiverModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+            onClick={(e) => { if (e.target === e.currentTarget) setShowCaregiverModal(false); }}
+          >
+            <motion.div
+              initial={{ scale: 0.92, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.92, y: 20 }}
+              className="bg-white rounded-3xl shadow-2xl p-6 w-full max-w-sm"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <div className="bg-amber-100 rounded-full p-2">
+                    <Phone className="w-5 h-5 text-amber-600" />
+                  </div>
+                  <div>
+                    <h2 className="font-black text-gray-900 text-lg leading-tight">Caregiver alert</h2>
+                    <p className="text-gray-500 text-xs">Notified if child is in high pain</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowCaregiverModal(false)}
+                  className="text-gray-400 hover:text-gray-600 rounded-full p-1 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 mb-1">Child's name (optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Sam"
+                    value={caregiverForm.childName}
+                    onChange={e => setCaregiverForm(f => ({ ...f, childName: e.target.value }))}
+                    data-testid="input-child-name"
+                    className="w-full border-2 border-gray-200 rounded-2xl px-4 py-2.5 text-sm font-semibold text-gray-800 focus:border-amber-400 focus:outline-none transition-colors"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 mb-1">Caregiver name <span className="text-red-500">*</span></label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Mum / Dad / Nurse Jane"
+                    value={caregiverForm.caregiverName}
+                    onChange={e => setCaregiverForm(f => ({ ...f, caregiverName: e.target.value }))}
+                    data-testid="input-caregiver-name"
+                    className="w-full border-2 border-gray-200 rounded-2xl px-4 py-2.5 text-sm font-semibold text-gray-800 focus:border-amber-400 focus:outline-none transition-colors"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 mb-1">Caregiver phone <span className="text-red-500">*</span></label>
+                  <input
+                    type="tel"
+                    placeholder="+61 4xx xxx xxx"
+                    value={caregiverForm.caregiverPhone}
+                    onChange={e => setCaregiverForm(f => ({ ...f, caregiverPhone: e.target.value }))}
+                    data-testid="input-caregiver-phone"
+                    className="w-full border-2 border-gray-200 rounded-2xl px-4 py-2.5 text-sm font-semibold text-gray-800 focus:border-amber-400 focus:outline-none transition-colors"
+                  />
+                </div>
+
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl px-3 py-2 text-xs text-amber-700 font-semibold">
+                  An alert will be sent when the child reports high pain (7+) or a safeguarding concern is detected. If symptoms worsen, call 000 immediately.
+                </div>
+
+                <button
+                  onClick={saveCaregiverSettings}
+                  disabled={savingCaregiver || !caregiverForm.caregiverName.trim() || !caregiverForm.caregiverPhone.trim()}
+                  data-testid="button-save-caregiver"
+                  className="w-full bg-amber-400 hover:bg-amber-500 disabled:opacity-50 text-white font-black py-3 rounded-2xl transition-colors text-sm"
+                >
+                  {savingCaregiver ? 'Saving...' : caregiverSaved ? 'Update caregiver' : 'Save caregiver'}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Bottom input bar */}
       <div className="flex-shrink-0 bg-white/80 backdrop-blur-sm border-t-2 border-purple-100 px-4 py-3 max-w-3xl mx-auto w-full">

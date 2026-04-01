@@ -1,7 +1,8 @@
 import { Router, type IRouter } from "express";
-import { db, sessionsTable } from "@workspace/db";
+import { db, sessionsTable, caregiverSettingsTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { z } from "zod";
+import { sendCaregiverAlert } from "./caregivers";
 
 const router: IRouter = Router();
 
@@ -68,7 +69,32 @@ router.patch("/sessions/:id", async (req, res) => {
     return;
   }
 
-  res.json(updated);
+  // ── Caregiver notification ──────────────────────────────────────────────
+  // Trigger if this update just raised a high-pain or safeguarding flag.
+  let caregiverNotification: { sent: boolean; message: string; caregiverName: string } | null = null;
+  const shouldAlert = parsed.data.isHighPain === true || parsed.data.isSafeguarding === true;
+
+  if (shouldAlert) {
+    const [caregiver] = await db
+      .select()
+      .from(caregiverSettingsTable)
+      .orderBy(desc(caregiverSettingsTable.updatedAt))
+      .limit(1);
+
+    if (caregiver) {
+      const result = await sendCaregiverAlert({
+        caregiverName: caregiver.caregiverName,
+        caregiverPhone: caregiver.caregiverPhone,
+        childName: caregiver.childName,
+        location: updated.location,
+        painLevel: updated.painLevel ?? null,
+        isSafeguarding: updated.isSafeguarding,
+      });
+      caregiverNotification = { ...result, caregiverName: caregiver.caregiverName };
+    }
+  }
+
+  res.json({ ...updated, caregiverNotification });
 });
 
 // List all sessions, newest first
