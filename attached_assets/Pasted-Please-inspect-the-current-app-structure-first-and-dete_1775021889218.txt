@@ -1,0 +1,88 @@
+Please inspect the current app structure first and determine the best place to implement the following changes. Reuse existing components, session/history logic, caregiver features, and chat state where possible. Do not create duplicate flows if equivalent functionality already exists.
+
+This app is being renamed from “MediKid” to “Care2Explain”. It is an AI AAC-style communication tool for children, with a child-facing chat experience and a caregiver/clinician-facing summary/history experience.
+
+Main goal:
+Separate the child-facing interface from the caregiver/clinician interface more cleanly, while preserving the current buddy flow, conversation flow, pain/body-map interactions, history, and caregiver alert functionality.
+
+Required updates:
+
+1. Branding and styling
+- Rename “MediKid” to “Care2Explain” everywhere.
+- Remove the heart emoji/icon from branding and page headers.
+- Change the overall app background to white.
+- Keep the colourful, friendly child-facing cards/buttons/chat bubbles, but remove the pastel full-page gradient background.
+
+2. Location selection
+- On the screen that asks “Where are you today? Tap the picture that shows where you are!”, reduce the available options to exactly:
+  - Home
+  - School
+  - Clinic
+- Remove the other current location options.
+
+3. Buddy selection
+- Add a visible Back button on the buddy selection screen so the user can return to the location selection screen.
+
+4. Split the experience into two modes
+- Add a persistent top-level switch, tabs, or toggle that allows switching between:
+  - Child View
+  - Caregiver / Clinician View
+- This should be available once the user is in the main app flow.
+
+5. Child View behaviour
+- The child-facing view should only show child-facing content.
+- Remove doctor/caregiver notes from the visible child conversation.
+- Remove the “Get notes” button from the child-facing interface.
+- Keep the child flow simple, visual, and uncluttered.
+- Preserve the current buddy conversation style, child prompts, and child-friendly outputs.
+
+6. Caregiver / Clinician View behaviour
+- The caregiver/clinician side should automatically display:
+  - current session chat history
+  - summaries / clinician notes
+  - location
+  - selected buddy
+  - session start time
+  - session duration
+  - important flags such as high pain or safeguarding, if already supported
+- Notes/summaries should update automatically as the conversation progresses.
+- There should no longer be a manual “Get notes” step.
+
+7. Caregiver-assisted input
+- Add a caregiver takeover/input mode so a caregiver can enter responses on behalf of the child.
+- Preserve the child-facing output style even when caregiver-assisted input is being used.
+
+8. Shared session data
+- Both Child View and Caregiver / Clinician View should use the same session data and source of truth.
+- Reuse any existing history/session storage, metadata, and state instead of duplicating them.
+
+9. Preserve existing special features
+- Keep the current pain-scale flow working.
+- Keep the current body-map flow working.
+- Keep the caregiver alert / caregiver setup functionality working.
+- Keep the current session history functionality working, but align it more closely with the caregiver/clinician experience rather than the child-facing one.
+
+Implementation style:
+- Inspect the app before editing.
+- Reuse existing logic and state where possible.
+- Prefer refactoring and reorganisation over rewriting from scratch.
+- If helpful, create smaller reusable components such as:
+  - SessionModeToggle
+  - ChildChatPanel
+  - CaregiverClinicianPanel
+  - SessionSummaryPanel
+
+Please also use the following behavioural design constraints:
+- This tool explains and translates, not diagnoses.
+- Child-facing content should remain calm, simple, and reassuring.
+- Caregiver/clinician content should be structured, practical, and automatically available in the caregiver/clinician interface.
+
+After making changes, give me a short implementation summary with:
+- what was changed
+- what was reused
+- how Child View and Caregiver / Clinician View are separated
+- how the old “Get notes” behaviour was replaced
+- how shared session data is handled
+
+
+Where useful, infer the existing architecture and implement these changes using the current patterns already used in the project rather than inventing a new structure.
