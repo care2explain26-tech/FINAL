@@ -19,6 +19,8 @@ interface AIResponse {
   image_prompt: string;
   is_emergency: boolean;
   is_safeguarding: boolean;
+  is_procedure_explanation: boolean;
+  procedure_name: string;
 }
 
 interface ConversationMessage {
@@ -35,6 +37,8 @@ type ChatMessageType =
   | 'doctor-notes'
   | 'urgent-alert'
   | 'safeguarding-alert'
+  | 'comfort-check'
+  | 'procedure-visual'
   | 'thinking';
 
 interface ChatMsg {
@@ -45,6 +49,8 @@ interface ChatMsg {
   painLevel?: number;
   bodyPart?: string;
   imageUrl?: string;
+  procedureName?: string;
+  answered?: boolean;
 }
 
 interface HomeProps {
@@ -321,6 +327,14 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
         if (data.extra_help) {
           addMsg({ type: 'doctor-notes', notes: data.extra_help });
         }
+
+        // After a procedure explanation, ask a comfort/understanding check
+        if (data.is_procedure_explanation && data.procedure_name) {
+          const checkPrompt = `Did you understand what a ${data.procedure_name} is? Is that okay?`;
+          addMsg({ type: 'bot', text: checkPrompt });
+          await speakText(checkPrompt);
+          addMsg({ type: 'comfort-check', procedureName: data.procedure_name, answered: false });
+        }
       }
     } catch {
       setIsThinking(false);
@@ -404,6 +418,49 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       .then((s: { id: number }) => setSessionId(s.id))
       .catch(() => {});
   };
+
+  // ---- Comfort check handler (thumbs up / thumbs down) ----
+  const handleComfortCheck = useCallback(async (msgId: string, understood: boolean, procedureName: string) => {
+    // Mark the comfort-check card as answered so buttons disappear
+    setChatMessages(prev => prev.map(m => m.id === msgId ? { ...m, answered: true } : m));
+
+    if (understood) {
+      // Thumbs up — celebrate!
+      const praise = `Amazing! You are so brave and smart! You've got this! 🌟`;
+      addMsg({ type: 'user', text: 'Yes! I understand! 👍' });
+      addMsg({ type: 'bot', text: praise });
+      triggerConfetti();
+      await speakText(praise);
+    } else {
+      // Thumbs down — generate a friendly cartoon image + show visual reassurance
+      addMsg({ type: 'user', text: "I don't get it 👎" });
+
+      const reassure = `That's okay! Let me show you a picture — it will be safe and will help you feel better!`;
+      addMsg({ type: 'bot', text: reassure });
+      await speakText(reassure);
+
+      setIsThinking(true);
+      // Generate a child-friendly cartoon image of the procedure
+      const imgPrompt =
+        `Simple block-art cartoon illustration of a ${procedureName} for a child. ` +
+        `The scene shows a friendly cartoon character happily having or seeing the ${procedureName}. ` +
+        `Large bold block letters spell out the words SAFE and HELPS YOU in bright yellow and green. ` +
+        `Bright pastel colours, warm, cheerful, not scary, Lego-inspired style, white background.`;
+
+      const imgUrl = await generateImage(imgPrompt);
+      setIsThinking(false);
+
+      addMsg({
+        type: 'procedure-visual',
+        procedureName,
+        imageUrl: imgUrl ?? undefined,
+      });
+
+      const simpleExplain = `A ${procedureName} takes a picture inside your body. It does not hurt. It helps the doctor help you!`;
+      addMsg({ type: 'bot', text: simpleExplain });
+      await speakText(simpleExplain);
+    }
+  }, [addMsg, speakText, generateImage, triggerConfetti]);
 
   const handleCopyNotes = (notes: string) => {
     const extra = selectedPainLevel !== null
@@ -569,6 +626,94 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
                 </li>
               )}
             </ul>
+          </motion.div>
+        );
+
+      case 'comfort-check':
+        return (
+          <motion.div
+            key={msg.id}
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="w-full"
+          >
+            {!msg.answered ? (
+              <div className="bg-gradient-to-br from-violet-50 to-blue-50 border-2 border-violet-200 rounded-3xl p-4 flex flex-col items-center gap-4">
+                <p className="text-lg font-black text-violet-800 text-center">
+                  Did you understand? Is that okay?
+                </p>
+                <div className="flex gap-4">
+                  <motion.button
+                    whileHover={{ scale: 1.08 }}
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => handleComfortCheck(msg.id, true, msg.procedureName ?? '')}
+                    className="flex flex-col items-center gap-1 bg-green-100 hover:bg-green-200 border-2 border-green-400 rounded-2xl px-6 py-4 transition-colors"
+                  >
+                    <span className="text-4xl select-none">👍</span>
+                    <span className="font-black text-green-700 text-sm">Yes! I get it!</span>
+                  </motion.button>
+                  <motion.button
+                    whileHover={{ scale: 1.08 }}
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => handleComfortCheck(msg.id, false, msg.procedureName ?? '')}
+                    className="flex flex-col items-center gap-1 bg-orange-100 hover:bg-orange-200 border-2 border-orange-400 rounded-2xl px-6 py-4 transition-colors"
+                  >
+                    <span className="text-4xl select-none">👎</span>
+                    <span className="font-black text-orange-700 text-sm">I don't get it</span>
+                  </motion.button>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-violet-50 border border-violet-200 rounded-3xl px-4 py-3 text-center text-sm font-bold text-violet-500 opacity-70">
+                {msg.procedureName} — comfort check done
+              </div>
+            )}
+          </motion.div>
+        );
+
+      case 'procedure-visual':
+        return (
+          <motion.div
+            key={msg.id}
+            initial={{ opacity: 0, scale: 0.94 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="w-full"
+          >
+            <div className="bg-gradient-to-br from-green-50 to-teal-50 border-3 border-green-300 rounded-3xl p-5 flex flex-col items-center gap-4">
+              {/* Big reassurance badge */}
+              <div className="flex gap-3 w-full justify-center">
+                <div className="bg-green-500 rounded-2xl px-5 py-2 shadow-md">
+                  <p className="text-white font-black text-xl tracking-widest uppercase">YOU ARE SAFE</p>
+                </div>
+                <div className="bg-yellow-400 rounded-2xl px-5 py-2 shadow-md">
+                  <p className="text-yellow-900 font-black text-xl tracking-widest uppercase">IT HELPS YOU</p>
+                </div>
+              </div>
+
+              {/* Cartoon image */}
+              {msg.imageUrl ? (
+                <img
+                  src={msg.imageUrl}
+                  alt={`Friendly cartoon of a ${msg.procedureName}`}
+                  className="w-56 h-56 object-cover rounded-2xl shadow-lg border-4 border-white"
+                />
+              ) : (
+                <div className="w-56 h-56 rounded-2xl bg-green-100 border-4 border-green-300 flex items-center justify-center">
+                  <p className="text-green-600 font-black text-5xl">📸</p>
+                </div>
+              )}
+
+              {/* Procedure name label */}
+              <div className="bg-white/80 rounded-2xl px-4 py-2 border border-green-200 text-center">
+                <p className="text-green-800 font-black text-base">
+                  This is a{' '}
+                  <span className="text-green-600 uppercase tracking-wide">{msg.procedureName}</span>
+                </p>
+                <p className="text-green-700 font-semibold text-sm mt-1">
+                  It does not hurt much. The doctor uses it to help you feel better! 💪
+                </p>
+              </div>
+            </div>
           </motion.div>
         );
 

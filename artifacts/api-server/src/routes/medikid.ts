@@ -116,6 +116,13 @@ If the child mentions pain or something being sore or hurting, ALWAYS include "h
 BODY LOCATION CONTEXT:
 If the child's message includes "It hurts in my [body part]" or similar after a body map selection, include that body part clearly in extra_help notes.
 
+PROCEDURE EXPLANATION:
+If you are explaining OR preparing a child for a medical procedure or test (X-ray, blood test, MRI, injection, ultrasound, ECG, cast, anaesthetic, IV drip, blood pressure, CT scan, urine test, etc.):
+- Set is_procedure_explanation to true
+- Set procedure_name to a simple plain-English name (e.g. "X-ray", "blood test", "MRI scan", "needle", "cast", "ultrasound")
+- Your short_answer MUST include a line that tells the child it is SAFE and a line that it will HELP them
+If NOT explaining a procedure, set is_procedure_explanation to false and procedure_name to "".
+
 EMERGENCY:
 If the child describes something life-threatening (trouble breathing, chest pain, not waking up, poisoning), set is_emergency to true. short_answer must say: "Get a grown-up right now."
 
@@ -138,7 +145,9 @@ Return ONLY valid JSON, no markdown, no extra text:
   "keywords": ["word1", "word2"],
   "image_prompt": "Simple calm cartoon scene.",
   "is_emergency": false,
-  "is_safeguarding": false
+  "is_safeguarding": false,
+  "is_procedure_explanation": false,
+  "procedure_name": ""
 }
 `;
 
@@ -328,6 +337,8 @@ router.post("/medikid/translate", async (req, res) => {
     image_prompt?: string;
     is_emergency?: boolean;
     is_safeguarding?: boolean;
+    is_procedure_explanation?: boolean;
+    procedure_name?: string;
   } = {};
 
   try {
@@ -365,6 +376,8 @@ router.post("/medikid/translate", async (req, res) => {
     image_prompt: parsed_response.image_prompt ?? "",
     is_emergency: parsed_response.is_emergency ?? false,
     is_safeguarding,
+    is_procedure_explanation: parsed_response.is_procedure_explanation ?? false,
+    procedure_name: parsed_response.procedure_name ?? "",
   });
 });
 
