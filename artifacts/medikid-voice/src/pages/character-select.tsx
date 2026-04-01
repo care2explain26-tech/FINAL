@@ -1,16 +1,17 @@
 import { motion } from "framer-motion";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Users } from "lucide-react";
 import { Character, characters } from "@/lib/characters";
 
 interface CharacterSelectProps {
   onSelect: (character: Character) => void;
   onBack: () => void;
+  onCaregiver: () => void;
 }
 
-export default function CharacterSelect({ onSelect, onBack }: CharacterSelectProps) {
+export default function CharacterSelect({ onSelect, onBack, onCaregiver }: CharacterSelectProps) {
   return (
     <div className="min-h-screen bg-white font-sans overflow-x-hidden flex flex-col items-center pt-10 pb-24 px-4">
-      <div className="w-full max-w-6xl mb-4">
+      <div className="w-full max-w-6xl flex items-center justify-between mb-4">
         <button
           onClick={onBack}
           data-testid="button-back-to-location"
@@ -18,6 +19,14 @@ export default function CharacterSelect({ onSelect, onBack }: CharacterSelectPro
         >
           <ChevronLeft className="w-4 h-4" />
           Back
+        </button>
+        <button
+          onClick={onCaregiver}
+          data-testid="button-caregiver-area-character"
+          className="flex items-center gap-1.5 text-blue-700 font-bold hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-full transition-colors text-sm border border-blue-200"
+        >
+          <Users className="w-4 h-4" />
+          Caregiver / Clinician
         </button>
       </div>
 

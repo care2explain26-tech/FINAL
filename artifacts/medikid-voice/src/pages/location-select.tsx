@@ -1,9 +1,9 @@
 import { motion } from "framer-motion";
-import { Home, BookOpen, Stethoscope } from "lucide-react";
+import { Home, BookOpen, Stethoscope, Users } from "lucide-react";
 
 interface LocationSelectProps {
   onSelect: (location: string) => void;
-  onHistory: () => void;
+  onCaregiver: () => void;
 }
 
 const locations = [
@@ -39,16 +39,17 @@ const locations = [
   },
 ];
 
-export default function LocationSelect({ onSelect, onHistory }: LocationSelectProps) {
+export default function LocationSelect({ onSelect, onCaregiver }: LocationSelectProps) {
   return (
     <div className="min-h-screen bg-white font-sans overflow-x-hidden flex flex-col items-center pt-10 pb-24 px-4">
       <div className="w-full max-w-2xl flex justify-end mb-2">
         <button
-          onClick={onHistory}
-          data-testid="button-history"
-          className="flex items-center gap-1.5 text-purple-600 font-bold hover:text-purple-800 bg-purple-50 hover:bg-purple-100 px-3 py-2 rounded-full transition-colors text-sm border border-purple-200"
+          onClick={onCaregiver}
+          data-testid="button-caregiver-area"
+          className="flex items-center gap-1.5 text-blue-700 font-bold hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-full transition-colors text-sm border border-blue-200"
         >
-          Session History
+          <Users className="w-4 h-4" />
+          Caregiver / Clinician
         </button>
       </div>
       <motion.div
