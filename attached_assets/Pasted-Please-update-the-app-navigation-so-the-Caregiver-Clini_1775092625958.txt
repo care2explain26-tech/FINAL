@@ -1,0 +1,39 @@
+Please update the app navigation so the Caregiver / Clinician tab is accessible at all times throughout the app.
+
+Main goals:
+- The Caregiver / Clinician tab should be globally accessible from anywhere in the app.
+- Remove the separate Chat History button from the location page.
+- Chat history should only live inside the Caregiver / Clinician tab, not as a separate entry point on the location screen.
+
+Required changes:
+
+1. Global caregiver/clinician access
+- Make the Caregiver / Clinician tab or button permanently accessible across the app, including:
+  - location page
+  - buddy selection page
+  - child chat/conversation screens
+  - body map / pain scale flow
+- It should be easy for an adult to switch into the Caregiver / Clinician area at any time.
+
+2. Remove chat history from location page
+- On the location selection page, remove the standalone “Chat History” button.
+- The location page should focus only on child entry into the app plus the globally accessible Caregiver / Clinician tab.
+
+3. Move history fully under caregiver/clinician area
+- Make sure chat history is accessible only through the Caregiver / Clinician tab.
+- If there is already a history screen, keep using it, but route it through the Caregiver / Clinician area instead of exposing it separately on the location page.
+
+4. Navigation consistency
+- Keep the navigation simple and predictable.
+- Avoid duplicate entry points for the same caregiver/clinician functions.
+- Preserve the existing child-friendly experience while making adult access always available.
+
+Implementation guidance:
+- Reuse the current navigation and caregiver/clinician architecture where possible.
+- Do not create a second history system.
+- Refactor the current history access so it is nested under or launched from the Caregiver / Clinician tab.
+
+After making the changes, tell me:
+- how the Caregiver / Clinician tab is now accessed globally
+- where the Chat History button was removed
+- how history is now accessed through the caregiver/clinician interface

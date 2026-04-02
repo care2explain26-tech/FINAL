@@ -18,6 +18,7 @@ type AppStep = "location" | "character" | "home" | "history";
 
 function Router() {
   const [step, setStep] = useState<AppStep>("location");
+  const [prevStep, setPrevStep] = useState<AppStep>("location");
   const [selectedLocation, setSelectedLocation] = useState<string>("");
   const [selectedCharacter, setSelectedCharacter] = useState<Character | null>(null);
 
@@ -36,6 +37,11 @@ function Router() {
     setStep("character");
   };
 
+  const goToCaregiver = () => {
+    setPrevStep(step);
+    setStep("history");
+  };
+
   const slideVariants = {
     enter: { opacity: 0, x: 80 },
     center: { opacity: 1, x: 0 },
@@ -46,13 +52,17 @@ function Router() {
     <AnimatePresence mode="wait">
       {step === "location" && (
         <motion.div key="location" variants={slideVariants} initial="enter" animate="center" exit="exit" transition={{ duration: 0.25 }} className="min-h-screen">
-          <LocationSelect onSelect={handleLocationSelect} onHistory={() => setStep("history")} />
+          <LocationSelect onSelect={handleLocationSelect} onCaregiver={goToCaregiver} />
         </motion.div>
       )}
 
       {step === "character" && (
         <motion.div key="character" variants={slideVariants} initial="enter" animate="center" exit="exit" transition={{ duration: 0.25 }} className="min-h-screen">
-          <CharacterSelect onSelect={handleCharacterSelect} onBack={() => setStep("location")} />
+          <CharacterSelect
+            onSelect={handleCharacterSelect}
+            onBack={() => setStep("location")}
+            onCaregiver={goToCaregiver}
+          />
         </motion.div>
       )}
 
@@ -64,7 +74,7 @@ function Router() {
                 character={selectedCharacter}
                 location={selectedLocation}
                 onChangeBuddy={handleChangeBuddy}
-                onHistory={() => setStep("history")}
+                onHistory={goToCaregiver}
               />
             </Route>
             <Route component={NotFound} />
@@ -74,7 +84,7 @@ function Router() {
 
       {step === "history" && (
         <motion.div key="history" variants={slideVariants} initial="enter" animate="center" exit="exit" transition={{ duration: 0.25 }} className="min-h-screen">
-          <History onBack={() => setStep(selectedCharacter ? "home" : "location")} />
+          <History onBack={() => setStep(prevStep)} />
         </motion.div>
       )}
     </AnimatePresence>

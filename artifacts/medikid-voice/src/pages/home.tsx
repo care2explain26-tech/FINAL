@@ -1018,6 +1018,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
             caregiverSaved={caregiverSaved}
             onOpenCaregiverSettings={() => setShowCaregiverModal(true)}
             onGenerateSummary={generateSummary}
+            onHistory={onHistory}
           />
         </div>
       )}

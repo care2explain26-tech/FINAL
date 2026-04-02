@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
   ClipboardList, AlertTriangle, ShieldAlert, Copy, Check,
-  MapPin, User, Clock, Flag, Sparkles, RefreshCw,
+  MapPin, User, Clock, Flag, Sparkles, RefreshCw, History,
 } from 'lucide-react';
 import type { Character } from '@/lib/characters';
 
@@ -36,6 +36,7 @@ interface CaregiverPanelProps {
   caregiverSaved: boolean;
   onOpenCaregiverSettings: () => void;
   onGenerateSummary: () => Promise<string | null>;
+  onHistory: () => void;
 }
 
 function useElapsedTime(startTime: Date, endTime?: Date | null) {
@@ -128,6 +129,7 @@ export function CaregiverPanel({
   caregiverSaved,
   onOpenCaregiverSettings,
   onGenerateSummary,
+  onHistory,
 }: CaregiverPanelProps) {
   const elapsed = useElapsedTime(sessionStartTime, sessionEndTime);
   const [copied, setCopied] = useState(false);
@@ -368,6 +370,16 @@ export function CaregiverPanel({
           Set up caregiver alerts
         </button>
       )}
+
+      {/* Session history link */}
+      <button
+        onClick={onHistory}
+        data-testid="button-session-history"
+        className="w-full flex items-center justify-center gap-2 text-sm font-bold text-blue-700 bg-blue-50 border-2 border-blue-200 rounded-2xl py-3 hover:bg-blue-100 transition-colors"
+      >
+        <History className="w-4 h-4" />
+        View session history
+      </button>
     </div>
   );
 }
