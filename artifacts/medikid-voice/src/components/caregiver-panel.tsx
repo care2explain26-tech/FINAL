@@ -3,8 +3,13 @@ import { motion } from 'framer-motion';
 import {
   ClipboardList, AlertTriangle, ShieldAlert, Copy, Check,
   MapPin, User, Clock, Flag, Sparkles, RefreshCw, History,
+  Search, Plus, Trash2, ImageIcon, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import type { Character } from '@/lib/characters';
+import {
+  getBuiltInLibrary, getCustomLibrary, addToLibrary, removeFromLibrary,
+  pictogramUrl, type Pictogram,
+} from '@/lib/pictograms';
 
 interface ChatMsg {
   id: string;
@@ -139,6 +144,43 @@ export function CaregiverPanel({
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryStale, setSummaryStale] = useState(false);
   const prevMsgCountRef = useRef(chatMessages.length);
+
+  // Pictogram library admin state
+  const [showPictoAdmin, setShowPictoAdmin] = useState(false);
+  const [pictoQuery, setPictoQuery] = useState('');
+  const [pictoResults, setPictoResults] = useState<Pictogram[]>([]);
+  const [pictoLoading, setPictoLoading] = useState(false);
+  const [pictoError, setPictoError] = useState<string | null>(null);
+  const [customPictos, setCustomPictos] = useState<Pictogram[]>(() => getCustomLibrary());
+
+  const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, '') ?? '';
+
+  const searchArasaac = async () => {
+    if (!pictoQuery.trim()) return;
+    setPictoLoading(true);
+    setPictoError(null);
+    setPictoResults([]);
+    try {
+      const r = await fetch(`${BASE_URL}/api/medikid/arasaac/search?keyword=${encodeURIComponent(pictoQuery.trim())}`);
+      if (!r.ok) throw new Error('Search failed');
+      const data: Array<{ id: number; label: string; keywords: string[] }> = await r.json();
+      setPictoResults(data.map(d => ({ ...d, category: 'medical' as const, source: 'ARASAAC' as const })));
+    } catch {
+      setPictoError('Could not reach ARASAAC. Check your connection.');
+    } finally {
+      setPictoLoading(false);
+    }
+  };
+
+  const handleAddPicto = (p: Pictogram) => {
+    addToLibrary(p);
+    setCustomPictos(getCustomLibrary());
+  };
+
+  const handleRemovePicto = (id: number) => {
+    removeFromLibrary(id);
+    setCustomPictos(getCustomLibrary());
+  };
 
   useEffect(() => {
     const current = chatMessages.length;
@@ -380,6 +422,119 @@ export function CaregiverPanel({
         <History className="w-4 h-4" />
         View session history
       </button>
+
+      {/* ── Pictogram Library ──────────────────────────────────────── */}
+      <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+        <button
+          onClick={() => setShowPictoAdmin(v => !v)}
+          className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-gray-50 transition-colors"
+          data-testid="button-toggle-picto-admin"
+        >
+          <div className="flex items-center gap-2">
+            <ImageIcon className="w-4 h-4 text-teal-600" />
+            <span className="text-xs font-black text-gray-600 uppercase tracking-wide">Pictogram Library</span>
+            <span className="text-xs font-bold text-gray-400">
+              {getBuiltInLibrary().length} built-in · {customPictos.length} custom
+            </span>
+          </div>
+          {showPictoAdmin
+            ? <ChevronUp className="w-4 h-4 text-gray-400" />
+            : <ChevronDown className="w-4 h-4 text-gray-400" />}
+        </button>
+
+        {showPictoAdmin && (
+          <div className="px-4 pb-4 border-t border-gray-100 pt-3 flex flex-col gap-3">
+            <p className="text-xs text-gray-500 leading-snug">
+              Search ARASAAC to import new pictograms into the local library.
+              Pictograms are sourced from{' '}
+              <a href="https://arasaac.org" target="_blank" rel="noreferrer" className="text-teal-600 font-bold underline">arasaac.org</a>
+              {' '}© Gobierno de Aragón (CC BY-NC-SA 4.0).
+            </p>
+
+            {/* Search */}
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={pictoQuery}
+                onChange={e => setPictoQuery(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && searchArasaac()}
+                placeholder="Search ARASAAC (e.g. needle)"
+                data-testid="input-picto-search"
+                className="flex-1 text-sm border border-gray-200 rounded-xl px-3 py-2 outline-none focus:border-teal-400 font-medium"
+              />
+              <button
+                onClick={searchArasaac}
+                disabled={pictoLoading}
+                data-testid="button-picto-search"
+                className="flex items-center gap-1.5 text-sm font-bold text-white bg-teal-600 hover:bg-teal-700 px-3 py-2 rounded-xl transition-colors disabled:opacity-50"
+              >
+                <Search className="w-3.5 h-3.5" />
+                {pictoLoading ? '…' : 'Search'}
+              </button>
+            </div>
+
+            {pictoError && (
+              <p className="text-xs text-red-600 font-semibold">{pictoError}</p>
+            )}
+
+            {/* Search results */}
+            {pictoResults.length > 0 && (
+              <div className="grid grid-cols-3 gap-2">
+                {pictoResults.map(p => {
+                  const alreadyAdded = customPictos.some(c => c.id === p.id)
+                    || getBuiltInLibrary().some(b => b.id === p.id);
+                  return (
+                    <div key={p.id} className="flex flex-col items-center gap-1 bg-gray-50 rounded-xl p-2">
+                      <img
+                        src={pictogramUrl(p.id)}
+                        alt={p.label}
+                        className="w-14 h-14 object-contain"
+                        onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                      />
+                      <span className="text-xs font-bold text-gray-700 text-center leading-tight line-clamp-2">{p.label}</span>
+                      <button
+                        onClick={() => handleAddPicto(p)}
+                        disabled={alreadyAdded}
+                        className="flex items-center gap-0.5 text-xs font-bold px-2 py-1 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed bg-teal-100 text-teal-700 hover:bg-teal-200"
+                      >
+                        <Plus className="w-3 h-3" />
+                        {alreadyAdded ? 'Added' : 'Add'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Custom pictograms */}
+            {customPictos.length > 0 && (
+              <div className="mt-1">
+                <p className="text-xs font-black text-gray-500 uppercase tracking-wide mb-2">Your custom pictograms</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {customPictos.map(p => (
+                    <div key={p.id} className="flex flex-col items-center gap-1 bg-teal-50 rounded-xl p-2">
+                      <img
+                        src={pictogramUrl(p.id)}
+                        alt={p.label}
+                        className="w-14 h-14 object-contain"
+                        onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                      />
+                      <span className="text-xs font-bold text-gray-700 text-center leading-tight">{p.label}</span>
+                      <button
+                        onClick={() => handleRemovePicto(p.id)}
+                        className="flex items-center gap-0.5 text-xs font-bold px-2 py-1 rounded-lg bg-red-100 text-red-600 hover:bg-red-200 transition-colors"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

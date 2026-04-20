@@ -394,6 +394,36 @@ router.post("/medikid/speak", async (req, res) => {
   res.json({ audio_b64 });
 });
 
+// ────────────────────────────────────────────────────────────
+// ARASAAC pictogram search proxy (used by the admin import UI)
+// ────────────────────────────────────────────────────────────
+router.get("/medikid/arasaac/search", async (req, res) => {
+  const keyword = (req.query.keyword as string | undefined)?.trim();
+  if (!keyword) {
+    res.status(400).json({ error: "Missing keyword query parameter" });
+    return;
+  }
+  try {
+    const arasaacUrl = `https://api.arasaac.org/v1/pictograms/en/search/${encodeURIComponent(keyword)}`;
+    const r = await fetch(arasaacUrl);
+    if (!r.ok) {
+      res.status(502).json({ error: "ARASAAC API returned an error" });
+      return;
+    }
+    const raw: Array<{ _id: number; keywords?: Array<{ keyword: string }> }> = await r.json();
+    const results = raw.slice(0, 12).map(p => ({
+      id: p._id,
+      label: p.keywords?.[0]?.keyword ?? String(p._id),
+      keywords: (p.keywords ?? []).map(k => k.keyword),
+      source: "ARASAAC" as const,
+    }));
+    res.json(results);
+  } catch (err) {
+    console.error("ARASAAC search error:", err);
+    res.status(502).json({ error: "Failed to reach ARASAAC API" });
+  }
+});
+
 router.post("/openai/generate-image", async (req, res) => {
   const parsed = GenerateOpenaiImageBody.safeParse(req.body);
   if (!parsed.success) {

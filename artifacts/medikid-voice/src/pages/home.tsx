@@ -13,6 +13,7 @@ import { PainScale } from '@/components/pain-scale';
 import { BodyMap } from '@/components/body-map';
 import { CaregiverPanel } from '@/components/caregiver-panel';
 import type { Character } from '@/lib/characters';
+import { matchPictogramUrl } from '@/lib/pictograms';
 
 interface AIResponse {
   short_answer: string;
@@ -234,21 +235,8 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     }
   }, [BASE]);
 
-  const generateImage = useCallback(async (prompt: string): Promise<string | null> => {
-    if (!prompt) return null;
-    try {
-      const res = await fetch(`${BASE}/api/openai/generate-image`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, size: '512x512' }),
-      });
-      if (!res.ok) return null;
-      const { b64_json } = await res.json();
-      return `data:image/png;base64,${b64_json}`;
-    } catch {
-      return null;
-    }
-  }, [BASE]);
+  // Image lookup is now synchronous via the local ARASAAC pictogram library.
+  // No remote image API calls are made during child-facing interactions.
 
   const triggerConfetti = () => {
     const duration = 2000;
@@ -371,7 +359,8 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
         return;
       }
 
-      const imgPromise = data.image_prompt ? generateImage(data.image_prompt) : Promise.resolve(null);
+      // Synchronous local pictogram lookup — no remote call, instant
+      const imgUrl = matchPictogramUrl(data.keywords) ?? undefined;
 
       const userMsg: ConversationMessage = { role: 'user', content: `${transcript} [Character: ${character.name}]` };
       const assistantMsg: ConversationMessage = { role: 'assistant', content: JSON.stringify(data) };
@@ -379,9 +368,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
 
       await speakText(data.short_answer);
 
-      const imgUrl = await imgPromise;
-
-      addMsg({ type: 'bot', text: data.short_answer, imageUrl: imgUrl ?? undefined });
+      addMsg({ type: 'bot', text: data.short_answer, imageUrl: imgUrl });
 
       const isPainRelated = data.keywords.some(k =>
         ['pain', 'ouch', 'hurt', 'ache', 'sore'].includes(k.toLowerCase())
@@ -522,23 +509,19 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       addMsg({ type: 'bot', text: reassure });
       await speakText(reassure);
 
-      setIsThinking(true);
-      const imgPrompt =
-        `Simple block-art cartoon illustration of a ${procedureName} for a child. ` +
-        `The scene shows a friendly cartoon character happily having or seeing the ${procedureName}. ` +
-        `Large bold block letters spell out the words SAFE and HELPS YOU in bright yellow and green. ` +
-        `Bright pastel colours, warm, cheerful, not scary, Lego-inspired style, white background.`;
+      // Look up procedure pictogram from local library — no remote call needed
+      const procImgUrl = matchPictogramUrl([
+        procedureName,
+        ...procedureName.toLowerCase().split(/\s+/),
+      ]) ?? undefined;
 
-      const imgUrl = await generateImage(imgPrompt);
-      setIsThinking(false);
-
-      addMsg({ type: 'procedure-visual', procedureName, imageUrl: imgUrl ?? undefined });
+      addMsg({ type: 'procedure-visual', procedureName, imageUrl: procImgUrl });
 
       const simpleExplain = `A ${procedureName} takes a picture inside your body. It does not hurt. It helps the doctor help you!`;
       addMsg({ type: 'bot', text: simpleExplain });
       await speakText(simpleExplain);
     }
-  }, [addMsg, speakText, generateImage]);
+  }, [addMsg, speakText]);
 
   const handleCopyNotes = (notes: string) => {
     const extra = selectedPainLevel !== null ? `\nPain level selected: ${selectedPainLevel}/10` : '';
@@ -569,11 +552,16 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
             />
             <div className="flex flex-col gap-1.5">
               {msg.imageUrl && (
-                <img
-                  src={msg.imageUrl}
-                  alt="Illustration"
-                  className="w-40 h-40 object-cover rounded-2xl shadow-md"
-                />
+                <div className="flex flex-col gap-0.5">
+                  <img
+                    src={msg.imageUrl}
+                    alt="Illustration"
+                    className="w-40 h-40 object-contain rounded-2xl shadow-md bg-white p-1"
+                  />
+                  <span className="text-[10px] text-gray-400 font-medium pl-1">
+                    Image: ARASAAC © Gobierno de Aragón (CC BY-NC-SA 4.0)
+                  </span>
+                </div>
               )}
               <div className="bg-white border-2 border-purple-200 rounded-3xl rounded-tl-md px-4 py-3 shadow-sm">
                 <p className="text-purple-900 font-bold text-base leading-snug whitespace-pre-wrap">{msg.text}</p>
@@ -748,11 +736,16 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
               </div>
 
               {msg.imageUrl ? (
-                <img
-                  src={msg.imageUrl}
-                  alt={`Friendly cartoon of a ${msg.procedureName}`}
-                  className="w-56 h-56 object-cover rounded-2xl shadow-lg border-4 border-white"
-                />
+                <div className="flex flex-col items-center gap-0.5">
+                  <img
+                    src={msg.imageUrl}
+                    alt={`Friendly cartoon of a ${msg.procedureName}`}
+                    className="w-56 h-56 object-contain rounded-2xl shadow-lg border-4 border-white bg-white p-2"
+                  />
+                  <span className="text-[10px] text-gray-400 font-medium">
+                    Image: ARASAAC © Gobierno de Aragón (CC BY-NC-SA 4.0)
+                  </span>
+                </div>
               ) : (
                 <div className="w-56 h-56 rounded-2xl bg-green-100 border-4 border-green-300 flex items-center justify-center">
                   <p className="text-green-600 font-black text-5xl text-center">Safe!</p>

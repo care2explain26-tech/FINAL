@@ -1,0 +1,61 @@
+Please improve image performance by implementing a hybrid ARASAAC API + local pictogram cache approach.
+
+Main goal:
+Use the ARASAAC API for pictogram search/import, but use a local cached pictogram library for live runtime display in the child-facing app. Do not rely on live ARASAAC API calls in the main child-facing response path.
+
+Required behaviour:
+
+1. ARASAAC integration
+- Add support for searching or importing pictograms from the ARASAAC API.
+- This should be used for setup/admin/import workflows, not as the main live image source during every child interaction.
+
+2. Local pictogram cache/library
+- Store selected pictograms locally in the app as reusable assets.
+- Maintain a local metadata database for pictograms with fields such as:
+  - id
+  - label
+  - local file path or cached URL
+  - tags/keywords
+  - category
+  - source = ARASAAC
+- The live app should retrieve pictograms from this local cache/library first.
+
+3. Runtime behaviour
+- During a live child interaction, do not wait on ARASAAC API image search before showing the response.
+- Use the local pictogram database as the main image source.
+- If no good pictogram match exists locally:
+  - optionally use ARASAAC API search in the background
+  - or show a fallback placeholder
+  - but do not block the child-facing response waiting for a remote image
+
+4. Matching logic
+- Use the current AI/text logic only to infer keywords, intents, or categories.
+- Then match those keywords against the local pictogram metadata.
+- Return the best matching pictogram quickly.
+
+5. Caching and import flow
+- Add a simple way to import and cache ARASAAC pictograms into the local database for later use.
+- Make it easy to expand the pictogram library over time.
+- Avoid duplicate cached items where possible.
+
+6. Speed optimisation
+- Remove AI image generation from the main child-facing path if it is still being used.
+- Prioritise fast text response plus local pictogram retrieval.
+- Reduce unnecessary remote image/API calls during normal app use.
+
+7. Attribution / source tracking
+- Keep source metadata so ARASAAC attribution can be handled properly in the prototype.
+- Preserve any fields needed for licence/source acknowledgement.
+
+Implementation guidance:
+- Inspect the current image generation / image display flow first.
+- Reuse the existing architecture where possible.
+- Focus on lower latency and runtime reliability.
+- Do not break the existing child-facing flow, pain-scale flow, or body-map flow.
+
+After making the changes, tell me:
+- how ARASAAC API search/import works
+- how the local pictogram cache is structured
+- how runtime matching works
+- whether live ARASAAC calls were removed from the child-facing path
+- what changed to improve speed
