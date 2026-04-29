@@ -397,7 +397,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       setIsThinking(false);
       addMsg({ type: 'bot', text: "Hmm, I need a moment! Try asking again." });
     }
-  }, [BASE, character.name, speakText, generateImage, conversationHistory, addMsg, painFlowStep]);
+  }, [BASE, character.name, speakText, conversationHistory, addMsg, painFlowStep]);
 
   // ---- End session — stop timer, save, no AI call ----
   const handleEndSession = useCallback(async () => {

@@ -16,6 +16,16 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - Location options: Home, School, Clinic only
 - Branding: Care2Explain (no heart emoji, white background)
 
+### Images / Pictograms:
+- All in-chat images come from the local **ARASAAC** pictogram library in `src/lib/pictograms.ts` — instant, no API call.
+- `matchPictogramUrl(keywords)` returns a CDN URL synchronously (`https://static.arasaac.org/pictograms/{id}/{id}_500.png`).
+- Caregiver / Clinician panel has a "Pictogram Library" admin section that searches ARASAAC via the server proxy at `GET /api/medikid/arasaac/search?keyword=...` and lets users add/remove custom pictograms (stored in `localStorage` under `c2e_custom_pictograms`).
+- Attribution: ARASAAC © Gobierno de Aragón (CC BY-NC-SA 4.0) — shown beneath every rendered image and in the admin UI.
+
+### Database:
+- Tables: `medikid_sessions` and `caregiver_settings` defined in `lib/db/src/schema/`.
+- Schema is pushed via `pnpm --filter @workspace/db run push` and runs automatically after every merge through `scripts/post-merge.sh`.
+
 ## Stack
 
 - **Monorepo tool**: pnpm workspaces

@@ -410,7 +410,7 @@ router.get("/medikid/arasaac/search", async (req, res) => {
       res.status(502).json({ error: "ARASAAC API returned an error" });
       return;
     }
-    const raw: Array<{ _id: number; keywords?: Array<{ keyword: string }> }> = await r.json();
+    const raw = (await r.json()) as Array<{ _id: number; keywords?: Array<{ keyword: string }> }>;
     const results = raw.slice(0, 12).map(p => ({
       id: p._id,
       label: p.keywords?.[0]?.keyword ?? String(p._id),
