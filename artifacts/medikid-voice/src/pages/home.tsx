@@ -214,6 +214,9 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     }
   }, []);
 
+  // ── TTS: fetches audio + plays. Returns when playback FINISHES (so the queue
+  //    can serialize multiple utterances). Callers should NOT await this on
+  //    the fast path — use `enqueueSpeak` instead.
   const speakText = useCallback(async (text: string) => {
     try {
       setIsSpeaking(true);
@@ -227,13 +230,24 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       const { audio_b64 } = await res.json();
       const audio = new Audio(`data:audio/mp3;base64,${audio_b64}`);
       audioRef.current = audio;
-      audio.onended = () => setIsSpeaking(false);
-      audio.onerror = () => setIsSpeaking(false);
-      await audio.play();
+      await new Promise<void>((resolve) => {
+        audio.onended = () => { setIsSpeaking(false); resolve(); };
+        audio.onerror = () => { setIsSpeaking(false); resolve(); };
+        audio.play().catch(() => { setIsSpeaking(false); resolve(); });
+      });
     } catch {
       setIsSpeaking(false);
     }
   }, [BASE]);
+
+  // ── Audio queue: lets the UI render INSTANTLY while voiceovers play in
+  //    sequence in the background. Callers fire-and-forget.
+  const speakQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const enqueueSpeak = useCallback((text: string): void => {
+    speakQueueRef.current = speakQueueRef.current
+      .catch(() => undefined)
+      .then(() => speakText(text));
+  }, [speakText]);
 
   // Image lookup is now synchronous via the local ARASAAC pictogram library.
   // No remote image API calls are made during child-facing interactions.
@@ -272,21 +286,21 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
     if (isUrgent) {
       const alertText = "That sounds like a really big ouchie. Please tell a grown-up right now! If you feel really sick, they should call 000.";
       addMsg({ type: 'urgent-alert', text: alertText, painLevel: level });
-      await speakText(alertText);
+      enqueueSpeak(alertText);
     } else if (isMedium) {
       const medText = `That sounds like it hurts a fair bit — level ${level}. A grown-up should know about this.`;
       addMsg({ type: 'bot', text: medText });
-      await speakText(medText);
+      enqueueSpeak(medText);
     } else {
       const okText = `Okay, a little bit of pain — level ${level}. You are so brave!`;
       addMsg({ type: 'bot', text: okText });
-      await speakText(okText);
+      enqueueSpeak(okText);
     }
 
     const whereText = "Now, can you show me WHERE it hurts? Tap the part on the picture!";
     addMsg({ type: 'bot', text: whereText });
-    await speakText(whereText);
-  }, [addMsg, speakText]);
+    enqueueSpeak(whereText);
+  }, [addMsg, enqueueSpeak, updateSession]);
 
   const handleBodyPartSelect = useCallback(async (part: string) => {
     setSelectedBodyPart(part);
@@ -297,7 +311,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
 
     const reassurance = `You are SO brave telling me that! Your ${part} hurts. The doctor and grown-ups will know and help you feel better soon. You did an amazing job!`;
     addMsg({ type: 'bot', text: reassurance });
-    await speakText(reassurance);
+    enqueueSpeak(reassurance);
 
     const urgency = selectedPainLevel !== null
       ? selectedPainLevel >= 7 ? 'URGENT' : selectedPainLevel >= 5 ? 'See doctor soon' : 'Monitor'
@@ -315,7 +329,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
 
     addMsg({ type: 'doctor-notes', notes });
     triggerConfetti();
-  }, [addMsg, speakText, selectedPainLevel, location]);
+  }, [addMsg, enqueueSpeak, selectedPainLevel, location, updateSession]);
 
   // ---- Main transcript handler ----
   const handleTranscript = useCallback(async (transcript: string, historySnapshot?: ConversationMessage[]) => {
@@ -346,29 +360,31 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
         return;
       }
 
+      // ── FAST PATH: render visible message + image FIRST ──────────────
+      // Local synchronous pictogram lookup, no remote call.
+      const imgUrl = matchPictogramUrl(data.keywords) ?? undefined;
+
       if (data.is_safeguarding) {
-        setSessionFlags(f => ({ ...f, isSafeguarding: true }));
-        updateSession({ isSafeguarding: true });
         addMsg({ type: 'bot', text: data.short_answer });
-        await speakText(data.short_answer);
         addMsg({ type: 'safeguarding-alert', notes: data.extra_help });
-        setIsThinking(false);
-        const userMsg: ConversationMessage = { role: 'user', content: `${transcript} [Character: ${character.name}]` };
-        const assistantMsg: ConversationMessage = { role: 'assistant', content: JSON.stringify(data) };
-        setConversationHistory(prev => [...prev, userMsg, assistantMsg]);
-        return;
+      } else {
+        addMsg({ type: 'bot', text: data.short_answer, imageUrl: imgUrl });
       }
 
-      // Synchronous local pictogram lookup — no remote call, instant
-      const imgUrl = matchPictogramUrl(data.keywords) ?? undefined;
+      // ── BACKGROUND: voiceover, history, persistence, side-effects ────
+      enqueueSpeak(data.short_answer);
 
       const userMsg: ConversationMessage = { role: 'user', content: `${transcript} [Character: ${character.name}]` };
       const assistantMsg: ConversationMessage = { role: 'assistant', content: JSON.stringify(data) };
       setConversationHistory(prev => [...prev, userMsg, assistantMsg]);
 
-      await speakText(data.short_answer);
+      if (data.is_emergency) return;
 
-      addMsg({ type: 'bot', text: data.short_answer, imageUrl: imgUrl });
+      if (data.is_safeguarding) {
+        setSessionFlags(f => ({ ...f, isSafeguarding: true }));
+        updateSession({ isSafeguarding: true });
+        return;
+      }
 
       const isPainRelated = data.keywords.some(k =>
         ['pain', 'ouch', 'hurt', 'ache', 'sore'].includes(k.toLowerCase())
@@ -378,7 +394,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
         setPainFlowStep('pain-scale');
         const prompt = "Oh no! Does it hurt? Can you show me how much it hurts? Pick the face that matches!";
         addMsg({ type: 'bot', text: prompt });
-        await speakText(prompt);
+        enqueueSpeak(prompt);
       } else {
         if (!isPainRelated) triggerConfetti();
 
@@ -389,7 +405,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
         if (data.is_procedure_explanation && data.procedure_name) {
           const checkPrompt = `Did you understand what a ${data.procedure_name} is? Is that okay?`;
           addMsg({ type: 'bot', text: checkPrompt });
-          await speakText(checkPrompt);
+          enqueueSpeak(checkPrompt);
           addMsg({ type: 'comfort-check', procedureName: data.procedure_name, answered: false });
         }
       }
@@ -397,7 +413,7 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       setIsThinking(false);
       addMsg({ type: 'bot', text: "Hmm, I need a moment! Try asking again." });
     }
-  }, [BASE, character.name, speakText, conversationHistory, addMsg, painFlowStep]);
+  }, [BASE, character.name, enqueueSpeak, conversationHistory, addMsg, painFlowStep, updateSession]);
 
   // ---- End session — stop timer, save, no AI call ----
   const handleEndSession = useCallback(async () => {
@@ -409,11 +425,11 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
 
     const farewell = `Great job today! The grown-ups know how you're feeling. You did amazing!`;
     addMsg({ type: 'bot', text: farewell });
-    speakText(farewell);
+    enqueueSpeak(farewell);
 
     const durationSeconds = Math.round((endTime.getTime() - sessionStartTime.getTime()) / 1000);
     updateSession({ end: true, ...sessionFlags, durationSeconds });
-  }, [addMsg, speakText, updateSession, sessionFlags, sessionStartTime]);
+  }, [addMsg, enqueueSpeak, updateSession, sessionFlags, sessionStartTime]);
 
   // ---- On-demand summary generation (for caregiver panel) ----
   const generateSummary = useCallback(async (): Promise<string | null> => {
@@ -501,13 +517,13 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
       addMsg({ type: 'user', text: 'Yes! I understand!' });
       addMsg({ type: 'bot', text: praise });
       triggerConfetti();
-      await speakText(praise);
+      enqueueSpeak(praise);
     } else {
       addMsg({ type: 'user', text: "I don't get it" });
 
       const reassure = `That's okay! Let me show you a picture — it will be safe and will help you feel better!`;
       addMsg({ type: 'bot', text: reassure });
-      await speakText(reassure);
+      enqueueSpeak(reassure);
 
       // Look up procedure pictogram from local library — no remote call needed
       const procImgUrl = matchPictogramUrl([
@@ -519,9 +535,9 @@ export default function Home({ character, location, onChangeBuddy, onHistory }: 
 
       const simpleExplain = `A ${procedureName} takes a picture inside your body. It does not hurt. It helps the doctor help you!`;
       addMsg({ type: 'bot', text: simpleExplain });
-      await speakText(simpleExplain);
+      enqueueSpeak(simpleExplain);
     }
-  }, [addMsg, speakText]);
+  }, [addMsg, enqueueSpeak]);
 
   const handleCopyNotes = (notes: string) => {
     const extra = selectedPainLevel !== null ? `\nPain level selected: ${selectedPainLevel}/10` : '';
